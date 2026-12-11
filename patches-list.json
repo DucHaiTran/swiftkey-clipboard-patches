@@ -158,7 +158,7 @@
     },
     {
       "name": "Gboard-style voice typing",
-      "description": "Stops voice typing when a messaging app clears the text field after you tap send, without re-inserting the sent words, and when you press any key. Adds a microphone to SwiftKey's translator box, as in Gboard: spoken words appear in the box and SwiftKey types the translation. Saying \"chấm\" or \"phẩy\" and pausing types the mark. Keeps the toolbar above the voice bar and translator.",
+      "description": "Stops voice typing when a messaging app clears the text field after you tap send, without re-inserting the sent words, and when you press any key. Adds a microphone to SwiftKey's translator box, as in Gboard: spoken words appear in the box and SwiftKey types the translation. Saying \"chấm\" or \"phẩy\" and pausing types the mark. Touching the text stops listening. Keeps the toolbar above the voice bar and translator.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -267,6 +267,33 @@
     {
       "name": "Restore Arabic 123 legacy layout",
       "description": "Restores the Arabic 123 legacy arrangement with و as the third bottom-row letter and no separate ؤ key. Keeps the current layouts and default selection. Select the restored layout in SwiftKey Languages.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.touchtype.swiftkey",
+          "name": "Microsoft SwiftKey",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#00A4EF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "9.13.19.3",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Show patch version",
+      "description": "Adds the version of these patches below SwiftKey's own version in Settings > About.",
       "default": true,
       "category": null,
       "compatiblePackages": [

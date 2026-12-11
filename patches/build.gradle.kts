@@ -4,6 +4,15 @@ plugins { kotlin("jvm") }
 java { sourceCompatibility = JavaVersion.VERSION_11; targetCompatibility = JavaVersion.VERSION_11 }
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_11; freeCompilerArgs.add("-Xcontext-parameters") } }
 dependencies { compileOnly(files(rootProject.extra["desktopJar"])) }
+// The patch version, shown in SwiftKey's About screen.
+val versionResource = layout.buildDirectory.dir("generated/version")
+val writeVersion by tasks.registering {
+    val version = "${project.version}+${providers.gradleProperty("patchBuild").get()}"
+    inputs.property("version", version); outputs.dir(versionResource)
+    doLast { versionResource.get().file("morphe/patches-version.txt").asFile.apply { parentFile.mkdirs(); writeText(version) } }
+}
+sourceSets["main"].resources.srcDir(versionResource)
+tasks.processResources { dependsOn(writeVersion) }
 val extensionBundle = project(":extensions:swiftkey").layout.buildDirectory.file("bundle/swiftkey.mpe")
 tasks.jar {
     dependsOn(":extensions:swiftkey:bundle")

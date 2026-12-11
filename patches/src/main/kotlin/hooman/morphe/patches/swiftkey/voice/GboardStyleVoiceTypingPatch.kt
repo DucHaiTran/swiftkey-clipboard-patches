@@ -8,7 +8,12 @@ import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
+import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
@@ -169,7 +174,7 @@ val gboardStyleVoiceTypingPatch = bytecodePatch(
     description = "Stops voice typing when a messaging app clears the text field after you tap send, without " +
         "re-inserting the sent words, and when you press any key. Adds a microphone to SwiftKey's translator " +
         "box, as in Gboard: spoken words appear in the box and SwiftKey types the translation. Saying " +
-        "\"chấm\" or \"phẩy\" and pausing types the mark. Keeps the toolbar above the voice bar and translator.",
+        "\"chấm\" or \"phẩy\" and pausing types the mark. Touching the text stops listening. Keeps the toolbar above the voice bar and translator.",
 ) {
     compatibleWith(swiftKeyCompatibility)
     dependsOn(voiceTypingResources)
@@ -177,6 +182,23 @@ val gboardStyleVoiceTypingPatch = bytecodePatch(
 
     execute {
         keyboardCreate.method.addInstructions(0, "invoke-static {p0}, $HOOKS->start(Ljava/lang/Object;)V")
+
+        // A tap on the app's text field (as to move the cursor) stops listening, like a key.
+        mutableClassDefBy(KEYBOARD_SERVICE).apply {
+            if (methods.any { it.name == "onViewClicked" }) throw PatchException("SwiftKey already handles text field taps")
+            val superclass = superclass ?: throw PatchException("KeyboardService has no superclass")
+            methods.add(MutableMethod(ImmutableMethod(
+                KEYBOARD_SERVICE, "onViewClicked", listOf(ImmutableMethodParameter("Z", emptySet(), null)), "V",
+                AccessFlags.PUBLIC.value, emptySet(), emptySet(),
+                ImmutableMethodImplementation(2, emptyList(), emptyList(), emptyList()),
+            )).apply {
+                addInstructions(0, """
+                    invoke-static {}, $HOOKS->onViewClicked()V
+                    invoke-super {p0, p1}, $superclass->onViewClicked(Z)V
+                    return-void
+                """)
+            })
+        }
         updateSelection.method.addInstructions(
             0,
             "invoke-static/range {p0 .. p6}, $HOOKS->onUpdateSelection(Ljava/lang/Object;IIIIII)V",

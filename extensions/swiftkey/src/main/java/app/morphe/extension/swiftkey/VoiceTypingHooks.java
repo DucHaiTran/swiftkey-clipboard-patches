@@ -208,6 +208,7 @@ public final class VoiceTypingHooks {
         try {
             if (session != null) Log.i(TAG, "selection " + oldSelStart + "," + oldSelEnd + " -> " + newSelStart + ","
                 + newSelEnd + " composing " + candidatesStart + "," + candidatesEnd + " session " + (session != null));
+            keepTappedCursor(newSelStart, newSelEnd, candidatesStart);
             boolean translator = TranslatorVoiceInput.inUse();
             if (session == null && !translator) return;
             if (oldSelEnd > 0 || newSelEnd > 0) sawText = true;
@@ -245,8 +246,45 @@ public final class VoiceTypingHooks {
         stopListening("key pressed");
     }
 
+    /** The app's text field was tapped (InputMethodService.onViewClicked), as when moving the cursor. */
+    public static void onViewClicked() {
+        if (session != null && listening) {
+            tappedAt = android.os.SystemClock.uptimeMillis();
+            tappedStart = -1;
+        }
+        stopListening("text field tapped");
+    }
+
+    /** When the text was tapped to stop listening, and the cursor the tap placed. */
+    private static long tappedAt;
+    private static int tappedStart = -1, tappedEnd = -1;
+
+    /**
+     * Stopping commits the unfinished words, which moves the cursor to their end. A tap on the text
+     * meant to place the cursor there, so it is put back.
+     */
+    private static void keepTappedCursor(int newSelStart, int newSelEnd, int candidatesStart) {
+        if (android.os.SystemClock.uptimeMillis() - tappedAt > 1000) return;
+        if (candidatesStart >= 0) {
+            tappedStart = newSelStart;
+            tappedEnd = newSelEnd;
+        } else if (tappedStart >= 0 && (newSelStart != tappedStart || newSelEnd != tappedEnd)) {
+            InputConnection connection = service == null ? null : service.getCurrentInputConnection();
+            int start = tappedStart, end = tappedEnd;
+            tappedAt = 0;
+            tappedStart = -1;
+            if (connection != null) connection.setSelection(start, end);
+        } else {
+            tappedAt = 0;
+        }
+    }
+
     /** Stops the voice bar or the translator microphone at once; the words shown so far stay. */
-    private static void stopListening(String reason) {
+    static void stopListening(String reason) {
+        stopListeningNow(reason);
+    }
+
+    private static void stopListeningNow(String reason) {
         TranslatorVoiceInput.stopListening(reason);
         Object viewModel = session;
         if (viewModel == null || !listening) return;

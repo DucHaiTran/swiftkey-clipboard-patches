@@ -99,6 +99,13 @@ final class TranslatorVoiceInput implements RecognitionListener {
             Log.i(TAG, "translator microphone tapped");
             input.toggle();
         });
+        // Touching the box, as to move the cursor, stops listening like a key does.
+        field.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && input.listening) {
+                stopListening("translator box tapped");
+            }
+            return false;
+        });
         // Added after SwiftKey's own watcher, so this runs after it disables the button.
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
