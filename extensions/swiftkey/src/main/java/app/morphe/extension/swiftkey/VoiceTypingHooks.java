@@ -242,10 +242,15 @@ public final class VoiceTypingHooks {
     public static void onKeyboardTouch(MotionEvent event) {
         int action = event.getActionMasked();
         if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN) return;
-        TranslatorVoiceInput.keyPressed();
+        stopListening("key pressed");
+    }
+
+    /** Stops the voice bar or the translator microphone at once; the words shown so far stay. */
+    private static void stopListening(String reason) {
+        TranslatorVoiceInput.stopListening(reason);
         Object viewModel = session;
         if (viewModel == null || !listening) return;
-        Log.i(TAG, "key pressed, stopping voice typing");
+        Log.i(TAG, reason + ", stopping voice typing");
         try {
             if (stopMethod == null) findStop(viewModel.getClass());
             stopMethod.invoke(viewModel, stopTrigger);
@@ -275,28 +280,35 @@ public final class VoiceTypingHooks {
 
     /**
      * The toolbar asks what is shown over the keyboard (za0.c) and hides unless it is HIDDEN. For voice
-     * typing the answer is HIDDEN too, so the toolbar and the arrow that opens and closes it stay.
+     * typing and the translator the answer is HIDDEN too, so the toolbar and its arrow stay.
      */
     public static Object superlayForToolbar(Object state) {
-        if (!(state instanceof Enum) || !"MULTI_MODAL_VOICE".equals(((Enum<?>) state).name())
-            || !enabled(KEY_TOOLBAR, true)) return state;
+        if (!(state instanceof Enum)) return state;
+        String name = ((Enum<?>) state).name();
+        if (!name.equals("MULTI_MODAL_VOICE") && !name.equals("TRANSLATOR") || !enabled(KEY_TOOLBAR, true)) return state;
         for (Object other : ((Enum<?>) state).getDeclaringClass().getEnumConstants()) {
             if ("HIDDEN".equals(((Enum<?>) other).name())) return other;
         }
         return state;
     }
 
-    private static int toolbarRow, superlayRow;
+    private static int toolbarRow, superlayRow, panelRow;
+    private static boolean panelShown;
 
     /**
      * The rows of the keyboard from top to bottom (oe0.m0), given the rows that are shown. SwiftKey
-     * places the voice bar above the toolbar; with both shown, it goes directly below the toolbar.
+     * places the voice bar or translator above the toolbar; with both shown, it goes directly below it.
      */
     public static List<Integer> keyboardRows(List<Integer> rows, List<Integer> shown) {
         if (toolbarRow == 0 || superlayRow == 0) {
             toolbarRow = viewId("toolbar_frame");
             superlayRow = viewId("superlay_frame");
+            panelRow = viewId("extended_frame");
         }
+        boolean panel = shown.contains(panelRow);
+        // A toolbar panel such as the clipboard opened over the keys: do not go on listening behind it.
+        if (panel && !panelShown) new Handler(Looper.getMainLooper()).post(() -> stopListening("a panel opened"));
+        panelShown = panel;
         return KeyboardRows.arrange(rows, shown, toolbarRow, superlayRow);
     }
 

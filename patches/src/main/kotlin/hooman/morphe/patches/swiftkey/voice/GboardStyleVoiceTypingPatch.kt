@@ -169,7 +169,7 @@ val gboardStyleVoiceTypingPatch = bytecodePatch(
     description = "Stops voice typing when a messaging app clears the text field after you tap send, without " +
         "re-inserting the sent words, and when you press any key. Adds a microphone to SwiftKey's translator " +
         "box, as in Gboard: spoken words appear in the box and SwiftKey types the translation. Saying " +
-        "\"chấm\" or \"phẩy\" and pausing types the mark. Keeps the toolbar above the voice bar.",
+        "\"chấm\" or \"phẩy\" and pausing types the mark. Keeps the toolbar above the voice bar and translator.",
 ) {
     compatibleWith(swiftKeyCompatibility)
     dependsOn(voiceTypingResources)
@@ -237,7 +237,7 @@ val gboardStyleVoiceTypingPatch = bytecodePatch(
             )
         }
 
-        // The toolbar stays while the voice bar is open, above it.
+        // The toolbar stays while the voice bar or the translator is open, above it.
         toolbarSuperlay.method.apply {
             val hidden = instructions.toList().withIndex().filter {
                 it.value.opcode == Opcode.SGET_OBJECT &&

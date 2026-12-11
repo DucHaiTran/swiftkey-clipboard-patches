@@ -260,11 +260,11 @@ final class TranslatorVoiceInput implements RecognitionListener {
         });
     }
 
-    /** A key was pressed: stop listening at once and keep the words in the box. */
-    static void keyPressed() {
+    /** Stops listening at once and keeps the words in the box. */
+    static void stopListening(String reason) {
         TranslatorVoiceInput input = active;
         if (input == null || !input.listening) return;
-        Log.i(TAG, "key pressed, stopping the translator microphone");
+        Log.i(TAG, reason + ", stopping the translator microphone");
         input.stop();
     }
 

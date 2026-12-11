@@ -126,10 +126,10 @@ public final class VoiceTypingSettingsActivity extends Activity {
             + "\"chấm phẩy\". Nếu bạn nói tiếp ngay thì chữ được giữ nguyên. Nói \"dấu chấm\", \"dấu phẩy\", \"dấu hai chấm\" "
             + "thì ra dấu luôn, không cần ngừng."), 14, false, true));
         addDelay(body, prefs);
-        body.addView(toggle(tr("Toolbar while speaking", "Thanh công cụ khi nói"), VoiceTypingHooks.KEY_TOOLBAR, true, prefs));
-        body.addView(text(tr("Keeps the toolbar above the voice bar. The arrow at the left of the suggestions hides and "
+        body.addView(toggle(tr("Toolbar while speaking or translating", "Thanh công cụ khi nói và dịch"), VoiceTypingHooks.KEY_TOOLBAR, true, prefs));
+        body.addView(text(tr("Keeps the toolbar above the voice bar and the translator. The arrow at the left of the suggestions hides and "
             + "shows it.",
-            "Giữ thanh công cụ ở phía trên thanh nhập giọng nói. Mũi tên ở đầu bên trái hàng gợi ý dùng để ẩn "
+            "Giữ thanh công cụ ở phía trên thanh nhập giọng nói và ô dịch. Mũi tên ở đầu bên trái hàng gợi ý dùng để ẩn "
             + "hoặc hiện thanh công cụ."), 14, false, true));
         body.addView(text(tr("Translate by voice", "Dịch bằng giọng nói"), 16, true, false));
         body.addView(text(tr("Open SwiftKey's Translator and tap the microphone at the end of its \"Type to translate\" "
