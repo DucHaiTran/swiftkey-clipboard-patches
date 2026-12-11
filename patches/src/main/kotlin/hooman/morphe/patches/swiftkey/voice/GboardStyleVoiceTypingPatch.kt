@@ -100,9 +100,9 @@ private val voiceTypingResources = resourcePatch {
     compatibleWith(swiftKeyCompatibility)
     execute {
         addLocalizedStrings(mapOf(
-            "morphe_voice_typing_title" to ("Voice typing (Gboard style)" to "Nhập bằng giọng nói (kiểu Gboard)"),
-            "morphe_voice_typing_summary" to ("Stop after sending, microphone in Translator" to
-                "Tự dừng sau khi gửi tin, micro trong Dịch thuật"),
+            "morphe_voice_typing_title" to ("Voice and translation" to "Giọng nói và dịch"),
+            "morphe_voice_typing_summary" to ("Spoken punctuation, stop after sending, microphone in Translator" to
+                "Đọc dấu câu, tự dừng sau khi gửi, micro trong Dịch thuật"),
         ))
         get("res/drawable/morphe_voice_typing_icon.xml").apply { parentFile.mkdirs() }.writeText("""
             <vector xmlns:android="http://schemas.android.com/apk/res/android"

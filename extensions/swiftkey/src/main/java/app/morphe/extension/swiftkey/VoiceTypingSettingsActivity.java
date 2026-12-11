@@ -108,7 +108,7 @@ public final class VoiceTypingSettingsActivity extends Activity {
         back.setContentDescription(tr("Back", "Quay lại"));
         back.setOnClickListener(view -> finish());
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        header.addView(text(tr("Voice typing", "Nhập bằng giọng nói"), 21, true, false), new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(text(tr("Voice and translation", "Giọng nói và dịch"), 21, true, false), new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(header);
 
         LinearLayout body = new LinearLayout(this);
