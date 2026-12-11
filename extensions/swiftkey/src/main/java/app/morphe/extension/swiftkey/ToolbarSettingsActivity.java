@@ -44,6 +44,11 @@ public final class ToolbarSettingsActivity extends Activity {
         Item(int id, String label, int icon) { this.id = id; this.label = label; this.icon = icon; }
     }
 
+    /** English, or Vietnamese when the app or system language is Vietnamese. */
+    private String tr(String english, String vietnamese) {
+        return Texts.vietnamese(this) ? vietnamese : english;
+    }
+
     @Override public void onCreate(Bundle state) {
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
@@ -96,33 +101,33 @@ public final class ToolbarSettingsActivity extends Activity {
             return insets;
         });
         LinearLayout header = new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
-        Button back = button("‹", view -> finish()); back.setContentDescription("Voltar");
+        Button back = button("‹", view -> finish()); back.setContentDescription(tr("Back", "Quay lại"));
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        header.addView(text("Atalhos da barra", 21, true), new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(text(tr("Toolbar shortcuts", "Lối tắt thanh công cụ"), 21, true), new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(header);
 
         ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true);
         LinearLayout body = column();
-        TextView intro = text("Selecione apenas os itens que deseja mostrar. Você pode deixar menos de seis atalhos.", 15, false);
+        TextView intro = text(tr("Select only the items you want to show. You can keep fewer than six shortcuts.", "Chỉ chọn những mục bạn muốn hiện. Có thể để ít hơn sáu lối tắt."), 15, false);
         intro.setTextColor(mutedColor); body.addView(intro);
-        toggle = new Switch(this); toggle.setText("Usar minha toolbar"); toggle.setTextSize(17);
+        toggle = new Switch(this); toggle.setText(tr("Use my toolbar", "Dùng thanh công cụ của tôi")); toggle.setTextSize(17);
         toggle.setTextColor(textColor); toggle.setMinHeight(dp(56)); toggle.setChecked(enabled);
         toggle.setOnCheckedChangeListener((button, checked) -> enabled = checked);
         body.addView(toggle);
         count = text("", 14, true); body.addView(count);
-        TextView help = text("Use as setas para ordenar. Itens ocultos ou sem espaço continuam em Mais opções.", 14, false);
+        TextView help = text(tr("Use the arrows to reorder. Hidden items, and items without room, stay in More options.", "Dùng mũi tên để sắp xếp. Mục bị ẩn hoặc không đủ chỗ vẫn nằm trong Tùy chọn khác."), 14, false);
         help.setTextColor(mutedColor); body.addView(help);
         rows = column(); body.addView(rows);
-        TextView fixed = text("Mais opções permanece acessível. Mantenha pelo menos um atalho selecionado.", 13, false);
+        TextView fixed = text(tr("More options stays available. Keep at least one shortcut selected.", "Tùy chọn khác luôn có sẵn. Giữ ít nhất một lối tắt được chọn."), 13, false);
         fixed.setTextColor(mutedColor); body.addView(fixed);
         scroll.addView(body); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout footer = column();
-        footer.addView(button("Salvar alterações", view -> save()));
-        footer.addView(button("Restaurar padrão do SwiftKey", view -> new AlertDialog.Builder(this)
-            .setTitle("Restaurar toolbar?")
-            .setMessage("O SwiftKey volta a controlar os atalhos e a ordem da barra.")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Restaurar", (dialog, which) -> {
+        footer.addView(button(tr("Save changes", "Lưu thay đổi"), view -> save()));
+        footer.addView(button(tr("Restore SwiftKey default", "Khôi phục mặc định của SwiftKey"), view -> new AlertDialog.Builder(this)
+            .setTitle(tr("Restore toolbar?", "Khôi phục thanh công cụ?"))
+            .setMessage(tr("SwiftKey takes back control of the toolbar shortcuts and their order.", "SwiftKey sẽ tự quản lý lại các lối tắt và thứ tự của thanh công cụ."))
+            .setNegativeButton(tr("Cancel", "Hủy"), null)
+            .setPositiveButton(tr("Restore", "Khôi phục"), (dialog, which) -> {
                 preferences.edit().remove("order").putBoolean("enabled", false).apply();
                 ToolbarHooks.refresh(); finish();
             }).show()));
@@ -132,13 +137,13 @@ public final class ToolbarSettingsActivity extends Activity {
 
     private void renderRows() {
         rows.removeAllViews();
-        count.setText(selected.size() + (selected.size() == 1 ? " atalho + Mais opções" : " atalhos + Mais opções"));
-        rows.addView(text("Na sua toolbar", 16, true));
+        count.setText(selected.size() + (selected.size() == 1 ? tr(" shortcut + More options", " lối tắt + Tùy chọn khác") : tr(" shortcuts + More options", " lối tắt + Tùy chọn khác")));
+        rows.addView(text(tr("On your toolbar", "Trên thanh công cụ"), 16, true));
         for (int i = 0; i < selected.size(); i++) {
             Item item = catalog.get(selected.get(i));
             if (item != null) rows.addView(itemRow(item, i));
         }
-        rows.addView(text("Outros atalhos", 16, true));
+        rows.addView(text(tr("Other shortcuts", "Lối tắt khác"), 16, true));
         for (Item item : catalog.values()) if (!selected.contains(item.id)) rows.addView(itemRow(item, -1));
     }
 
@@ -148,7 +153,7 @@ public final class ToolbarSettingsActivity extends Activity {
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
         rowParams.bottomMargin = dp(6); row.setLayoutParams(rowParams);
         CheckBox check = new CheckBox(this); check.setChecked(position >= 0);
-        check.setContentDescription((position >= 0 ? "Ocultar " : "Mostrar ") + item.label);
+        check.setContentDescription((position >= 0 ? tr("Hide ", "Ẩn ") : tr("Show ", "Hiện ")) + item.label);
         row.addView(check, new LinearLayout.LayoutParams(dp(48), dp(56)));
         ImageView icon = new ImageView(this);
         try { if (item.icon != 0) icon.setImageResource(item.icon); }
@@ -163,7 +168,7 @@ public final class ToolbarSettingsActivity extends Activity {
             else {
                 if (selected.size() == 1) {
                     check.setChecked(true);
-                    Toast.makeText(this, "Mantenha pelo menos um atalho.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, tr("Keep at least one shortcut.", "Giữ ít nhất một lối tắt."), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 selected.remove(Integer.valueOf(item.id));
@@ -172,9 +177,9 @@ public final class ToolbarSettingsActivity extends Activity {
         });
         if (position >= 0) {
             Button up = button("↑", view -> move(position, -1));
-            up.setContentDescription("Mover " + item.label + " para antes"); up.setEnabled(position > 0);
+            up.setContentDescription(tr("Move " + item.label + " up", "Chuyển " + item.label + " lên")); up.setEnabled(position > 0);
             Button down = button("↓", view -> move(position, 1));
-            down.setContentDescription("Mover " + item.label + " para depois"); down.setEnabled(position < selected.size() - 1);
+            down.setContentDescription(tr("Move " + item.label + " down", "Chuyển " + item.label + " xuống")); down.setEnabled(position < selected.size() - 1);
             row.addView(up, new LinearLayout.LayoutParams(dp(48), dp(48)));
             row.addView(down, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
@@ -189,22 +194,22 @@ public final class ToolbarSettingsActivity extends Activity {
     }
     private void save() {
         preferences.edit().putString("order", ToolbarSelection.encode(selected)).putBoolean("enabled", enabled).apply();
-        ToolbarHooks.refresh(); Toast.makeText(this, "Toolbar salva", Toast.LENGTH_SHORT).show(); finish();
+        ToolbarHooks.refresh(); Toast.makeText(this, tr("Toolbar saved", "Đã lưu thanh công cụ"), Toast.LENGTH_SHORT).show(); finish();
     }
 
     private void loadCatalog() {
         // Fallbacks make the editor usable before the keyboard is opened once.
-        add(0, "Configurações", "ic_settings"); add(1, "Temas", "ic_themes");
-        add(2, "Área de transferência", "ic_clipboard"); add(3, "Emoji", "ic_emoji_tab");
-        add(4, "GIF", "ic_gif_unselected"); add(5, "Figurinhas", "ic_stickers");
-        add(10, "Tradutor", "ic_translator"); add(14, "Idiomas e layouts", "ic_layouts");
-        add(15, "Redimensionar", "ic_resize"); add(17, "Dicas", "ic_info_outline");
-        add(20, "Modos", "ic_mode_switcher"); add(21, "Anônimo", "ic_incognito_unselected");
-        add(22, "Autocorreção", "ic_autocorrect_unselected"); add(23, "Conta", "ic_account");
-        add(25, "Digitação por voz", "ic_voice_typing"); add(29, "Copilot", "ic_copilot_unselected");
-        add(36, "Editor", "ic_editor_unselected"); add(37, "Criador de imagens", "ic_bing_image_create");
-        add(40, "Compartilhar", "ic_share"); add(43, "Trocar idioma", "ic_home_languages");
-        add(44, "Mídia", "ic_sticker_sparkle"); add(45, "Rewards", "reward"); add(47, "Busca", "ic_search");
+        add(0, tr("Settings", "Cài đặt"), "ic_settings"); add(1, tr("Themes", "Giao diện"), "ic_themes");
+        add(2, tr("Clipboard", "Bảng ghi tạm"), "ic_clipboard"); add(3, "Emoji", "ic_emoji_tab");
+        add(4, "GIF", "ic_gif_unselected"); add(5, tr("Stickers", "Nhãn dán"), "ic_stickers");
+        add(10, tr("Translator", "Dịch thuật"), "ic_translator"); add(14, tr("Languages and layouts", "Ngôn ngữ và bố cục"), "ic_layouts");
+        add(15, tr("Resize", "Đổi kích thước"), "ic_resize"); add(17, tr("Tips", "Mẹo"), "ic_info_outline");
+        add(20, tr("Modes", "Chế độ"), "ic_mode_switcher"); add(21, tr("Incognito", "Ẩn danh"), "ic_incognito_unselected");
+        add(22, tr("Autocorrect", "Tự sửa lỗi"), "ic_autocorrect_unselected"); add(23, tr("Account", "Tài khoản"), "ic_account");
+        add(25, tr("Voice typing", "Nhập bằng giọng nói"), "ic_voice_typing"); add(29, "Copilot", "ic_copilot_unselected");
+        add(36, "Editor", "ic_editor_unselected"); add(37, tr("Image creator", "Tạo hình ảnh"), "ic_bing_image_create");
+        add(40, tr("Share", "Chia sẻ"), "ic_share"); add(43, tr("Switch language", "Đổi ngôn ngữ"), "ic_home_languages");
+        add(44, tr("Media", "Phương tiện"), "ic_sticker_sparkle"); add(45, "Rewards", "reward"); add(47, tr("Search", "Tìm kiếm"), "ic_search");
         try {
             JSONArray saved = new JSONArray(preferences.getString("catalog", "[]"));
             for (int i = 0; i < saved.length(); i++) {
@@ -214,7 +219,7 @@ public final class ToolbarSettingsActivity extends Activity {
             }
         } catch (org.json.JSONException ignored) { /* Use native resource fallbacks. */ }
         // Keep an unknown saved entry visible so the user can remove it.
-        for (int id : selected) if (!catalog.containsKey(id)) catalog.put(id, new Item(id, "Atalho " + id, 0));
+        for (int id : selected) if (!catalog.containsKey(id)) catalog.put(id, new Item(id, tr("Shortcut ", "Lối tắt ") + id, 0));
     }
     private void add(int id, String label, String icon) {
         catalog.put(id, new Item(id, label, getResources().getIdentifier(icon, "drawable", getPackageName())));

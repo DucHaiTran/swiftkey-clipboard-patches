@@ -1,5 +1,6 @@
 package hooman.morphe.patches.swiftkey.toolbar
 
+import hooman.morphe.patches.swiftkey.addLocalizedStrings
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -37,6 +38,12 @@ private object ToolbarEditorEntryFingerprint : Fingerprint(
     strings = listOf("toolbarPanel"),
 )
 
+// Moves an item in SwiftKey's drag panel and stores the order.
+private object ToolbarDragFingerprint : Fingerprint(
+    definingClass = "Lbb0/m0;", returnType = "V", parameters = listOf("I", "I", "I"),
+    strings = listOf("changed_ordering"),
+)
+
 private val customToolbarResources = resourcePatch {
     compatibleWith(swiftKeyCompatibility)
     execute {
@@ -51,16 +58,11 @@ private val customToolbarResources = resourcePatch {
                     android:fillType="evenOdd"/>
             </vector>
         """.trimIndent())
-        document("res/values/strings.xml").use { doc ->
-            val root = doc.documentElement
-            for ((name, value) in mapOf("clean_toolbar_title" to "Personalizar toolbar",
-                "clean_toolbar_summary" to "Escolha os atalhos, a quantidade e a ordem da barra")) {
-                if ((0 until root.childNodes.length).any {
-                    (root.childNodes.item(it) as? Element)?.getAttribute("name") == name
-                }) throw PatchException("Toolbar already patched: $name")
-                root.appendChild(doc.createElement("string").apply { setAttribute("name", name); textContent = value })
-            }
-        }
+        addLocalizedStrings(mapOf(
+            "clean_toolbar_title" to ("Customise toolbar" to "Tùy chỉnh thanh công cụ"),
+            "clean_toolbar_summary" to ("Choose the toolbar shortcuts, how many and their order" to
+                "Chọn lối tắt, số lượng và thứ tự trên thanh công cụ"),
+        ))
         document("AndroidManifest.xml").use { doc ->
             val apps = doc.getElementsByTagName("application")
             if (apps.length != 1) throw PatchException("Expected one SwiftKey application")
@@ -97,7 +99,7 @@ private val customToolbarResources = resourcePatch {
 val customToolbarPatch = bytecodePatch(
     name = "Customise toolbar",
     description = "Adds a local toolbar editor to SwiftKey settings. Choose and reorder shortcuts; " +
-        "the native Reorder items button opens it too. Choose fewer or more shortcuts; " +
+        "the native Reorder items panel (hold and drag) changes the same order. Choose fewer or more shortcuts; " +
         "native layout distributes visible icons and More options remains available.",
 ) {
     compatibleWith(swiftKeyCompatibility)
@@ -133,6 +135,11 @@ val customToolbarPatch = bytecodePatch(
             (it as? ReferenceInstruction)?.reference as? MethodReference
         }.singleOrNull { it.returnType == state && it.parameterTypes.isEmpty() }
             ?: throw PatchException("SwiftKey toolbar model getter was not unique")
+        // Splits SwiftKey's ordered items into toolbar, fixed and More options items; true notifies the views.
+        val model = getter.definingClass
+        val compute = classDefBy(model).methods.singleOrNull {
+            it.returnType == state && it.parameterTypes.map(CharSequence::toString) == listOf("Z")
+        } ?: throw PatchException("SwiftKey toolbar model changed")
         val modelField = classDefBy(TOOLBAR).fields.singleOrNull { it.type == getter.definingClass }
             ?: throw PatchException("SwiftKey toolbar model field was not unique")
         val itemInterface = originalRender.instructions.mapNotNull {
@@ -143,6 +150,35 @@ val customToolbarPatch = bytecodePatch(
                     candidate.methods.count { it.name == name && it.returnType == result && it.parameterTypes.isEmpty() } == 1
                 }
             }?.type ?: throw PatchException("SwiftKey toolbar item interface was not unique")
+
+        // The chosen shortcuts come first in SwiftKey's own list too, and their number is the toolbar's size.
+        mutableClassDefBy(model).methods.single { it.name == compute.name && it.parameterTypes.size == 1 &&
+            it.returnType == state }.apply {
+            val list = instructions.toList()
+            val clamp = list.withIndex().filter { (_, instruction) ->
+                val reference = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+                instruction.opcode == Opcode.INVOKE_STATIC && reference?.returnType == "I" &&
+                    reference.parameterTypes.map(CharSequence::toString) == listOf("I", "I", "I")
+            }.singleOrNull() ?: throw PatchException("SwiftKey toolbar size changed")
+            val size = list.take(clamp.index).last {
+                ((it as? ReferenceInstruction)?.reference as? MethodReference)?.toString() == "Ljava/util/ArrayList;->size()I"
+            } as FiveRegisterInstruction
+            val count = (clamp.value as FiveRegisterInstruction).registerC
+            addInstructions(clamp.index, """
+                invoke-static {v${size.registerC}, v$count}, $HOOKS->arrange(Ljava/util/ArrayList;I)I
+                move-result v$count
+            """)
+        }
+        // Dropping an item in SwiftKey's panel saves the new order.
+        ToolbarDragFingerprint.method.apply {
+            val save = instructions.toList().withIndex().filter { (_, instruction) ->
+                val reference = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+                reference?.returnType == "V" &&
+                    reference.parameterTypes.map(CharSequence::toString) == listOf("Ljava/util/ArrayList;")
+            }.singleOrNull() ?: throw PatchException("SwiftKey toolbar drag panel changed")
+            val items = (save.value as FiveRegisterInstruction).registerD
+            addInstructions(save.index, "invoke-static {v$items}, $HOOKS->reordered(Ljava/util/ArrayList;)V")
+        }
 
         val bridge = mutableClassDefBy(BRIDGE)
         fun rewrite(name: String, body: String) {
@@ -178,7 +214,8 @@ val customToolbarPatch = bytecodePatch(
         rewrite("refresh", """
             check-cast p0, $TOOLBAR
             iget-object v0, p0, $modelField
-            invoke-virtual {v0}, $getter
+            const/4 v1, 0x1
+            invoke-virtual {v0, v1}, $compute
             move-result-object v0
             const/4 v1, 0x0
             invoke-virtual {p0, v1, v0}, $TOOLBAR->g(ILjava/lang/Object;)V

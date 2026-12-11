@@ -3,9 +3,82 @@
   "version": "0.5.0",
   "patches": [
     {
+      "name": "Change package name",
+      "description": "Installs next to the official SwiftKey under its own package name and app name. Microsoft account sign-in and cloud sync may not work in the renamed copy.",
+      "default": false,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.touchtype.swiftkey",
+          "name": "Microsoft SwiftKey",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#00A4EF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "9.13.19.3",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": [
+        {
+          "key": "packageName",
+          "title": "Package name",
+          "description": "Must be a valid Android package name, different from com.touchtype.swiftkey.",
+          "required": true,
+          "type": "java.lang.String (Kotlin reflection is not available)",
+          "default": "org.morphe.swiftkey",
+          "values": null
+        },
+        {
+          "key": "appName",
+          "title": "App name",
+          "description": "The name shown in the launcher and the keyboard list.",
+          "required": true,
+          "type": "java.lang.String (Kotlin reflection is not available)",
+          "default": "Morphe SwiftKey",
+          "values": null
+        }
+      ]
+    },
+    {
       "name": "Customise toolbar",
-      "description": "Adds a local toolbar editor to SwiftKey settings. Choose and reorder shortcuts; the native Reorder items button opens it too. Choose fewer or more shortcuts; native layout distributes visible icons and More options remains available.",
+      "description": "Adds a local toolbar editor to SwiftKey settings. Choose and reorder shortcuts; the native Reorder items panel (hold and drag) changes the same order. Choose fewer or more shortcuts; native layout distributes visible icons and More options remains available.",
       "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.touchtype.swiftkey",
+          "name": "Microsoft SwiftKey",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#00A4EF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "9.13.19.3",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Default settings",
+      "description": "Starts SwiftKey on a new device with the keyboard settings saved in this patch project (toolbar, layout, theme, typing, sound, voice). Settings already changed on the device are kept.",
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
@@ -59,6 +132,33 @@
     {
       "name": "Disable telemetry",
       "description": "Stops SwiftKey's first-party telemetry records and uploads, Adjust attribution, Crashlytics, Firebase Sessions, legacy Google Analytics, and app exception reporting. Push messaging and the multipurpose job service stay enabled.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.touchtype.swiftkey",
+          "name": "Microsoft SwiftKey",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#00A4EF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "9.13.19.3",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Gboard-style voice typing",
+      "description": "Stops voice typing when a messaging app clears the text field after you tap send, without re-inserting the sent words, and when you press any key. Adds a microphone to SwiftKey's translator box, as in Gboard: spoken words appear in the box and SwiftKey types the translation. Saying \"chấm\" or \"phẩy\" and pausing types the mark. Keeps the toolbar above the voice bar.",
       "default": true,
       "category": null,
       "compatiblePackages": [

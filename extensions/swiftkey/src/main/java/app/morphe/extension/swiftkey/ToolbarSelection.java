@@ -31,6 +31,34 @@ public final class ToolbarSelection {
         return result.toString();
     }
 
+    /** The requested items that are available, as many as fit. At least one while any is available. */
+    static List<Integer> shown(List<Integer> available, List<Integer> requested, int room) {
+        List<Integer> result = new ArrayList<>();
+        for (int id : new LinkedHashSet<>(requested)) {
+            if (id != MORE && available.contains(id) && result.size() < Math.max(1, room)) result.add(id);
+        }
+        if (result.isEmpty()) {
+            if (available.contains(0)) result.add(0);
+            else for (int id : available) if (id != MORE) { result.add(id); break; }
+        }
+        return result;
+    }
+
+    /**
+     * The toolbar after SwiftKey's drag panel changed it: the first items of its new order. Chosen items
+     * the panel did not show in the toolbar (unavailable now, or without room) keep their place.
+     */
+    static List<Integer> afterDrag(List<Integer> chosen, List<Integer> nativeOrder, int room) {
+        List<Integer> before = shown(nativeOrder, chosen, room);
+        List<Integer> result = new ArrayList<>();
+        for (int id : nativeOrder) if (id != MORE && result.size() < before.size()) result.add(id);
+        for (int i = 0; i < chosen.size(); i++) {
+            int id = chosen.get(i);
+            if (!before.contains(id) && !result.contains(id)) result.add(Math.min(i, result.size()), id);
+        }
+        return result;
+    }
+
     public static <T> ArrayList<T> choose(Map<Integer, T> available, List<Integer> requested, int capacity) {
         ArrayList<T> result = new ArrayList<>();
         int dynamicCapacity = Math.max(1, capacity - (available.containsKey(MORE) ? 1 : 0));

@@ -2,8 +2,9 @@ package app.morphe.extension.swiftkey;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.Intent;
 import android.os.UserManager;
+import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.View;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -14,21 +15,86 @@ import org.json.JSONObject;
 
 public final class ToolbarHooks {
     static final String PREFS = "swiftkey_clean_toolbar";
+    private static final String TAG = "MorpheToolbar";
     private static WeakReference<View> currentToolbar = new WeakReference<>(null);
+    private static Context application;
+    private static int shownCapacity;
     private ToolbarHooks() {}
 
     static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** Replaces the native six-slot customiser entry without changing the other menu buttons. */
+    /** The "Reorder items" button opens SwiftKey's drag panel, with the toolbar as it is chosen now. */
     public static void bindEditor(View entry, View.OnClickListener originalListener) {
         entry.setOnClickListener(clicked -> {
-            Context context = clicked.getContext();
-            Intent intent = new Intent(context, ToolbarSettingsActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            context.startActivity(intent);
+            View toolbar = currentToolbar.get();
+            if (toolbar != null) ToolbarBridge.refresh(toolbar);
+            originalListener.onClick(clicked);
         });
+    }
+
+    /** The chosen toolbar, or null while SwiftKey's own order is in use or settings are locked. */
+    private static SharedPreferences choice() {
+        try {
+            if (application == null) {
+                application = (Context) Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
+            }
+            if (application == null) return null;
+            UserManager userManager = (UserManager) application.getSystemService(Context.USER_SERVICE);
+            if (userManager != null && !userManager.isUserUnlocked()) return null;
+            SharedPreferences preferences = prefs(application);
+            return preferences.getBoolean("enabled", false) ? preferences : null;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(TAG, "Could not read the toolbar order", error);
+            return null;
+        }
+    }
+
+    private static int capacity(int width, float density) {
+        return Math.max(2, (int) (width / (48f * density)));
+    }
+
+    /** Shortcuts beside More options; known once the toolbar was on screen. */
+    private static int room() {
+        if (shownCapacity == 0) {
+            DisplayMetrics metrics = application.getResources().getDisplayMetrics();
+            return capacity(metrics.widthPixels, metrics.density) - 1;
+        }
+        return shownCapacity - 1;
+    }
+
+    private static List<Integer> ids(List<?> items) {
+        List<Integer> ids = new ArrayList<>();
+        for (Object item : items) ids.add(ToolbarBridge.itemId(item));
+        return ids;
+    }
+
+    /**
+     * SwiftKey splits its ordered items into toolbar and More options (xd0.c1.J). Puts the chosen ones
+     * first and returns how many go in the toolbar, so the drag panel and the menu match the toolbar.
+     */
+    public static int arrange(ArrayList<Object> items, int count) {
+        SharedPreferences preferences = choice();
+        if (preferences == null) return count;
+        List<Integer> ids = ids(items);
+        List<Integer> shown = ToolbarSelection.shown(ids, ToolbarSelection.parse(preferences.getString("order", "")), room());
+        if (shown.isEmpty()) return count;
+        ArrayList<Object> first = new ArrayList<>();
+        for (int id : shown) first.add(items.get(ids.indexOf(id)));
+        items.removeAll(first);
+        items.addAll(0, first);
+        return first.size();
+    }
+
+    /** An item was dragged in SwiftKey's panel: these are all items in their new order. */
+    public static void reordered(ArrayList<?> items) {
+        SharedPreferences preferences = choice();
+        if (preferences == null) return;
+        List<Integer> chosen = ToolbarSelection.parse(preferences.getString("order", ""));
+        String order = ToolbarSelection.encode(ToolbarSelection.afterDrag(chosen, ids(items), room()));
+        preferences.edit().putString("order", order).apply();
+        Log.i(TAG, "toolbar order " + order);
     }
 
     public static ArrayList<Object> select(List<?> dynamic, List<?> fixed, List<?> overflow, View toolbar) {
@@ -46,8 +112,12 @@ public final class ToolbarHooks {
         if (!preferences.getBoolean("enabled", false)) return original;
         int width = toolbar.getWidth();
         if (width <= 0) width = toolbar.getResources().getDisplayMetrics().widthPixels;
-        float density = toolbar.getResources().getDisplayMetrics().density;
-        int capacity = Math.max(2, (int) (width / (48f * density)));
+        int capacity = capacity(width, toolbar.getResources().getDisplayMetrics().density);
+        if (capacity != shownCapacity) {
+            // Items without room belong in More options, which SwiftKey fills in arrange().
+            shownCapacity = capacity;
+            refresh();
+        }
         ArrayList<Object> selected = ToolbarSelection.choose(available,
             ToolbarSelection.parse(preferences.getString("order", "")), capacity);
         // The host's ConstraintSet chain rejects fewer than two views.
