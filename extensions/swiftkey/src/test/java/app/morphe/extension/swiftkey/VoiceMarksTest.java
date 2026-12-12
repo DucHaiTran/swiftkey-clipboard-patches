@@ -1,15 +1,22 @@
 package app.morphe.extension.swiftkey;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-public class SpokenPunctuationTest {
+public class VoiceMarksTest {
+    private static final List<VoicePunctuationRules.Rule> RULES =
+        VoicePunctuationRules.active(VoicePunctuationRules.defaults());
+
     /** Hears the texts in turn; "|" at the end of one is a long enough pause. */
     private static void check(String expected, String... heard) {
-        PauseMarks marks = new PauseMarks();
+        checkAfter(null, expected, heard);
+    }
+
+    private static void checkAfter(String before, String expected, String... heard) {
+        VoiceMarks marks = new VoiceMarks(RULES, true);
+        marks.before(before);
         String text = "";
         for (String part : heard) {
             boolean pause = part.endsWith("|");
@@ -30,56 +37,54 @@ public class SpokenPunctuationTest {
         check("chào bạn, mai gặp.", "chào bạn phẩy|", "chào bạn phẩy mai", "chào bạn phẩy mai gặp chấm|");
         check("xong. Đi", "xong chấm|", "xong chấm đi");
         check(", rồi đi", "phẩy|", "phẩy rồi đi");
+        checkAfter("", "Xin chào.", "xin chào chấm|");
     }
 
     @Test public void otherWordsStayWordsWithOrWithoutAPause() {
         check("nhớ chấm công nhé", "nhớ chấm", "nhớ chấm công nhé|");
         check("chấm điểm chưa.", "chấm", "chấm điểm chưa chấm|");
-        check("xin  chào", "xin  chào|");
+        check("dấu vân tay", "dấu vân tay|");
     }
 
-    @Test public void marksKeepTheirPlaceWhenEarlierWordsChange() {
-        check("xong rồi nhé. Mai chấm", "song chấm|", "xong rồi nhé chấm mai chấm");
-    }
-
-    @Test public void twoWordMarks() {
+    @Test public void longerPhrasesWin() {
         check("khỏe không?", "khỏe không chấm", "khỏe không chấm hỏi|");
         check("tôi khỏe!", "tôi khỏe chấm than|");
         check("một; hai", "một chấm phẩy|", "một chấm phẩy hai");
         check("xong. Hỏi ai", "xong chấm|", "xong chấm hỏi ai");
         check("xong chấm hỏi ai", "xong chấm", "xong chấm hỏi", "xong chấm hỏi ai");
+        check("được, đi.", "được dấu phẩy|", "được dấu phẩy đi dấu chấm|");
     }
 
-    @Test public void dauNeedsNoPause() {
-        check("được, đi.", "được dấu phẩy đi dấu chấm");
-        check("gồm: một; hai", "gồm dấu hai chấm một dấu chấm phẩy hai");
-        check("khỏe? Có", "khỏe dấu chấm hỏi có");
-        check("dấu vân tay", "dấu vân tay");
-        PauseMarks marks = new PauseMarks();
-        for (String text : new String[] {"xong dấu chấm", "gồm dấu hai chấm", "một dấu chấm phẩy"}) {
-            assertFalse(text, marks.update(text));
-            assertFalse(text, marks.waiting());
-        }
+    @Test public void newLinesAndDeletes() {
+        checkAfter("", "Danh sách:\n", "danh sách hai chấm xuống dòng|");
+        checkAfter("", "Xin chào tôi đi", "xin chào bạn xóa từ|", "xin chào bạn xóa từ tôi đi");
+        checkAfter("", "Một", "một hai ba xóa từ xóa từ|");
+        check("xóa từ điển", "xóa từ", "xóa từ điển");
     }
 
     @Test public void joinsNumbersAndAddresses() {
         check("giá 3,5 triệu", "giá 3 phẩy 5 triệu");
         check("vào google.com xem", "vào google chấm com xem");
+        check("số 3 phẩy", "số 3 phẩy");
     }
 
     @Test public void doesNotDoubleTheRecognisersOwnMarks() {
         check("xong, đi", "xong, phẩy|", "xong, phẩy đi");
         check("xong. Đi", "xong chấm.|", "xong chấm. đi");
+        check("thật à?", "thật à? chấm hỏi|");
     }
 
     @Test public void theWaitStartsAgainOnlyWhenTheWordsChange() {
-        PauseMarks marks = new PauseMarks();
+        VoiceMarks marks = new VoiceMarks(RULES, true);
         assertTrue(marks.update("xong chấm"));
         assertFalse(marks.update("Xong chấm."));
         assertTrue(marks.waiting());
         assertFalse(marks.update("xong chấm đi"));
         assertFalse(marks.waiting());
         assertTrue(marks.update("xong chấm đi phẩy"));
+        marks.confirm();
+        assertFalse(marks.update("xong chấm đi phẩy"));
+        assertFalse(marks.waiting());
     }
 
     @Test public void acceptsDecomposedAccents() {
@@ -87,8 +92,10 @@ public class SpokenPunctuationTest {
     }
 
     @Test public void handlesNothing() {
-        assertNull(SpokenPunctuation.apply(null, Collections.emptySet()));
+        assertNull(new VoiceMarks(RULES, true).write(null));
         check("", "|");
+        assertTrue(VoiceMarks.startsWithMark(", đi"));
+        assertFalse(VoiceMarks.startsWithMark("đi"));
     }
 
     @Test public void theVoiceBarGoesBelowTheToolbar() {

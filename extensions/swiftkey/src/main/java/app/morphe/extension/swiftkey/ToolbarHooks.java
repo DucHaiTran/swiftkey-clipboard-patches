@@ -75,6 +75,7 @@ public final class ToolbarHooks {
      * first and returns how many go in the toolbar, so the drag panel and the menu match the toolbar.
      */
     public static int arrange(ArrayList<Object> items, int count) {
+        ToolbarEditActions.addTo(items);
         SharedPreferences preferences = choice();
         if (preferences == null) return count;
         List<Integer> ids = ids(items);

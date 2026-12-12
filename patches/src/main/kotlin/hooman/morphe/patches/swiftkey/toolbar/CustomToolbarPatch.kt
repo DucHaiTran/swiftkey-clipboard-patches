@@ -58,6 +58,21 @@ private val customToolbarResources = resourcePatch {
                     android:fillType="evenOdd"/>
             </vector>
         """.trimIndent())
+        // Icons of the edit shortcuts (ToolbarEditActions), white like SwiftKey's own toolbar icons.
+        mapOf(
+            "morphe_toolbar_select_all" to "M3,5h2L5,3c-1.1,0 -2,0.9 -2,2zM3,13h2v-2L3,11v2zM7,21h2v-2L7,19v2zM3,9h2L5,7L3,7v2zM13,3h-2v2h2L13,3zM19,3v2h2c0,-1.1 -0.9,-2 -2,-2zM5,21v-2L3,19c0,1.1 0.9,2 2,2zM3,17h2v-2L3,15v2zM9,3L7,3v2h2L9,3zM11,21h2v-2h-2v2zM19,13h2v-2h-2v2zM19,21c1.1,0 2,-0.9 2,-2h-2v2zM19,9h2L21,7h-2v2zM19,17h2v-2h-2v2zM15,21h2v-2h-2v2zM15,5h2L17,3h-2v2zM7,17h10L17,7L7,7v10zM9,9h6v6L9,15L9,9z",
+            "morphe_toolbar_clear_all" to "M15,16h4v2h-4zM15,8h7v2h-7zM15,12h6v2h-6zM3,18c0,1.1 0.9,2 2,2h6c1.1,0 2,-0.9 2,-2L13,8L3,8v10zM14,5h-3l-1,-1L6,4L5,5L2,5v2h12z",
+            "morphe_toolbar_undo" to "M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z",
+            "morphe_toolbar_redo" to "M18.4,10.6C16.55,8.99 14.15,8 11.5,8c-4.65,0 -8.58,3.03 -9.96,7.22L3.9,16c1.05,-3.19 4.05,-5.5 7.6,-5.5 1.95,0 3.73,0.72 5.12,1.88L13,16h9V7l-3.6,3.6z",
+        ).forEach { (name, path) ->
+            get("res/drawable/$name.xml").writeText("""
+                <vector xmlns:android="http://schemas.android.com/apk/res/android"
+                    android:width="24dp" android:height="24dp"
+                    android:viewportWidth="24" android:viewportHeight="24">
+                    <path android:fillColor="#ffffffff" android:pathData="$path"/>
+                </vector>
+            """.trimIndent())
+        }
         addLocalizedStrings(mapOf(
             "clean_toolbar_title" to ("Customise toolbar" to "Tùy chỉnh thanh công cụ"),
             "clean_toolbar_summary" to ("Choose the toolbar shortcuts, how many and their order" to

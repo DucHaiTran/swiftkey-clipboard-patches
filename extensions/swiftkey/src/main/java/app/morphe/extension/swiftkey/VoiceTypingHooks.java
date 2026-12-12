@@ -13,6 +13,7 @@ import android.view.inputmethod.InputConnection;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Gboard-style voice typing for SwiftKey.
@@ -22,8 +23,8 @@ import java.util.List;
  * message does not come back. Apps empty the field either in place (a selection update to 0,0) or by
  * replacing the text, which restarts the input; both are handled. Translator: a microphone in
  * SwiftKey's translator box ({@link TranslatorVoiceInput}). Any key stops listening, and the spoken words for
- * punctuation become marks ({@link SpokenPunctuation}). The patch calls the public hooks on the
- * main thread.
+ * punctuation become marks ({@link VoicePunctuationTransformer}, through {@link PunctuationGate}). The patch
+ * calls the public hooks on the main thread.
  */
 public final class VoiceTypingHooks {
     private static final String TAG = "MorpheVoice";
@@ -32,7 +33,9 @@ public final class VoiceTypingHooks {
     static final String KEY_SPOKEN_PUNCTUATION = "spoken_punctuation";
     static final String KEY_PUNCTUATION_DELAY = "punctuation_delay_ms";
     static final String KEY_TOOLBAR = "toolbar_while_listening";
-    static final int MIN_DELAY = 500, DEFAULT_DELAY = 1500, MAX_DELAY = 3000;
+    static final String KEY_AUTO_CAPITALIZE = "auto_capitalize";
+    static final String KEY_PUNCTUATION_RULES = "punctuation_rules";
+    static final int MIN_DELAY = 250, DEFAULT_DELAY = 500, MAX_DELAY = 2000, DELAY_STEP = 250;
 
     private static Context appContext;
     private static InputMethodService service;
@@ -206,6 +209,16 @@ public final class VoiceTypingHooks {
     public static void onUpdateSelection(Object keyboardService, int oldSelStart, int oldSelEnd,
             int newSelStart, int newSelEnd, int candidatesStart, int candidatesEnd) {
         try {
+            boolean wasComposing = composing();
+            trackSelection(newSelStart, newSelEnd, candidatesStart, candidatesEnd);
+            if (session != null && listening && !applying
+                    && android.os.SystemClock.uptimeMillis() - editedAt > 800 && cursorMovedByUser(wasComposing, oldSelStart, oldSelEnd,
+                    newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
+                tappedAt = android.os.SystemClock.uptimeMillis();
+                tappedStart = newSelStart;
+                tappedEnd = newSelEnd;
+                stopListening("cursor moved in the text");
+            }
             if (session != null) Log.i(TAG, "selection " + oldSelStart + "," + oldSelEnd + " -> " + newSelStart + ","
                 + newSelEnd + " composing " + candidatesStart + "," + candidatesEnd + " session " + (session != null));
             keepTappedCursor(newSelStart, newSelEnd, candidatesStart);
@@ -255,6 +268,19 @@ public final class VoiceTypingHooks {
         stopListening("text field tapped");
     }
 
+    /**
+     * Voice typing keeps the cursor at the end of the words it composes, and changes nothing while it
+     * composes nothing. A cursor elsewhere means the text was touched, also in apps that do not report taps.
+     */
+    static boolean cursorMovedByUser(boolean wasComposing, int oldSelStart, int oldSelEnd, int newSelStart,
+            int newSelEnd, int candidatesStart, int candidatesEnd) {
+        if (candidatesStart >= 0) return newSelStart != newSelEnd || newSelEnd != candidatesEnd;
+        // Emptied after sending is handled on its own; a commit of the composed words ends composing.
+        // Voice typing only adds words after the cursor, so a cursor further back was placed there.
+        if (wasComposing || newSelEnd == 0) return false;
+        return newSelEnd < oldSelEnd || newSelStart != newSelEnd && (newSelStart != oldSelStart || newSelEnd != oldSelEnd);
+    }
+
     /** When the text was tapped to stop listening, and the cursor the tap placed. */
     private static long tappedAt;
     private static int tappedStart = -1, tappedEnd = -1;
@@ -297,23 +323,339 @@ public final class VoiceTypingHooks {
         }
     }
 
+    static InputMethodService inputService() {
+        return service;
+    }
+
     static boolean spokenPunctuation() {
         return enabled(KEY_SPOKEN_PUNCTUATION, true);
     }
 
-    /** How long nothing may be said after "chấm" or "phẩy" before it becomes a mark. */
+    static boolean autoCapitalize() {
+        return enabled(KEY_AUTO_CAPITALIZE, true);
+    }
+
+    /** Between 0.25 and 2 seconds, in steps of 0.25. */
+    static int sanitizeDelay(int value) {
+        int clamped = Math.max(MIN_DELAY, Math.min(MAX_DELAY, value));
+        return Math.round(clamped / (float) DELAY_STEP) * DELAY_STEP;
+    }
+
+    /** How long nothing may be said after a spoken mark before it becomes the mark. */
     static int punctuationDelay(Context context) {
-        int delay = prefs(context).getInt(KEY_PUNCTUATION_DELAY, DEFAULT_DELAY);
-        return Math.max(MIN_DELAY, Math.min(MAX_DELAY, delay));
+        try {
+            return sanitizeDelay(prefs(context).getInt(KEY_PUNCTUATION_DELAY, DEFAULT_DELAY));
+        } catch (RuntimeException error) {
+            return DEFAULT_DELAY;
+        }
+    }
+
+    private static String rulesSource;
+    private static List<VoicePunctuationRules.Rule> activeRules;
+
+    /** The phrase list, as saved (the built-in one when nothing is saved). */
+    static List<VoicePunctuationRules.Rule> readRules(Context context) {
+        return VoicePunctuationRules.parse(prefs(context).getString(KEY_PUNCTUATION_RULES, ""));
+    }
+
+    /** Saves the whole list; null brings the built-in list back. */
+    static void writeRules(Context context, List<VoicePunctuationRules.Rule> rules) {
+        SharedPreferences.Editor editor = prefs(context).edit();
+        if (rules == null) editor.remove(KEY_PUNCTUATION_RULES);
+        else editor.putString(KEY_PUNCTUATION_RULES, VoicePunctuationRules.serialize(rules));
+        editor.apply();
+    }
+
+    /** The enabled phrases, longest first; none when spoken punctuation is off. */
+    static List<VoicePunctuationRules.Rule> activeRules() {
+        if (appContext == null || !spokenPunctuation()) return new ArrayList<>();
+        String source = prefs(appContext).getString(KEY_PUNCTUATION_RULES, "");
+        if (activeRules == null || !source.equals(rulesSource)) {
+            rulesSource = source;
+            activeRules = VoicePunctuationRules.active(VoicePunctuationRules.parse(source));
+        }
+        return activeRules;
     }
 
     /** SwiftKey gives its speech recogniser this listener (w50.o). */
     public static RecognitionListener recognitionListener(RecognitionListener listener) {
         if (gate != null) gate.close();
         gate = null;
-        if (!spokenPunctuation()) return listener;
-        gate = new PunctuationGate(listener, punctuationDelay(appContext));
+        voiceEnded();
+        if (!spokenPunctuation() && !autoCapitalize()) return listener;
+        gate = new PunctuationGate(listener, punctuationDelay(appContext),
+            new VoiceMarks(activeRules(), autoCapitalize()));
         return gate;
+    }
+
+    // ---- Edits of committed text for spoken punctuation ----
+
+    private static Handler main;
+
+    private static void post(Runnable action) {
+        if (main == null) main = new Handler(Looper.getMainLooper());
+        main.post(action);
+    }
+    private static int selStart = -1, selEnd = -1, candStart = -1, candEnd = -1;
+    /** "Xóa từ" commands whose word is in the committed text: to delete, and deleted. */
+    private static final java.util.Set<String> deletesPending = new java.util.LinkedHashSet<>();
+    private static final java.util.Set<String> deletesDone = new java.util.LinkedHashSet<>();
+    /** The converted text of the latest result: what voice typing has put in the field. */
+    private static String lastOutput = "";
+    /** A spoken line break went into the field; a space SwiftKey puts after it is dropped. */
+    private static boolean lineBreak;
+    /** Edits made here: their selection updates are not voice typing. */
+    private static boolean applying;
+    /** When this code last changed the text; the selection updates it causes come a little later. */
+    private static long editedAt;
+
+    private static boolean composing() {
+        return candStart >= 0 && candEnd > candStart;
+    }
+
+    /** The text before what voice typing is about to compose; null when unknown. */
+    static String textBeforeVoice() {
+        try {
+            InputConnection connection = service == null ? null : service.getCurrentInputConnection();
+            if (connection == null || selStart != selEnd) return null;
+            if (!composing()) {
+                CharSequence before = connection.getTextBeforeCursor(64, 0);
+                return before == null ? null : before.toString();
+            }
+            int composed = selEnd - candStart;
+            if (composed < 0) return null;
+            CharSequence text = connection.getTextBeforeCursor(64 + composed, 0);
+            if (text == null || text.length() < composed) return null;
+            return text.subSequence(0, text.length() - composed).toString();
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    /** A new utterance starts: earlier "xóa từ" commands are done with. */
+    static void newUtterance() {
+        deletesDone.clear();
+        lastOutput = "";
+    }
+
+    /** The converted text of the latest finished result, until it is checked in the field. */
+    private static String finishedOutput;
+    /** SwiftKey ignores an empty result, so the gate gives it this instead; it is removed once committed. */
+    static final String NOTHING = "\u200B";
+
+    /**
+     * The gate gave SwiftKey this converted text; deletes name "xóa từ" said before any word of it. Finished
+     * is true when SwiftKey commits it.
+     */
+    static void voiceOutput(String raw, String text, List<String> deletes, boolean finished) {
+        lastOutput = text == null ? "" : text;
+        for (String key : deletes) {
+            if (!deletesDone.contains(key)) deletesPending.add(key);
+        }
+        if (finished) finishedOutput = lastOutput;
+        if (!composing() && (finished || !deletesPending.isEmpty())) post(VoiceTypingHooks::reconcile);
+    }
+
+    /** Voice typing ended: nothing more to delete. */
+    static void voiceEnded() {
+        deletesPending.clear();
+        deletesDone.clear();
+        finishedOutput = null;
+    }
+
+    private static void trackSelection(int newSelStart, int newSelEnd, int candidatesStart, int candidatesEnd) {
+        selStart = newSelStart;
+        selEnd = newSelEnd;
+        candStart = candidatesStart;
+        candEnd = candidatesEnd;
+        if (applying || composing()) return;
+        if (finishedOutput != null || !deletesPending.isEmpty()) reconcile();
+        if (lineBreak) post(VoiceTypingHooks::trimSpaceAfterLineBreak);
+    }
+
+    /**
+     * Once SwiftKey committed what was said (nothing composing), makes the field say what the gate gave it.
+     * SwiftKey trims line breaks off the words it commits and keeps its space before a mark that starts
+     * them; and "xóa từ" said before any other word removes the last word before them.
+     */
+    private static void reconcile() {
+        if (composing() || selStart != selEnd || fieldComposing()) return;
+        String out = finishedOutput != null ? finishedOutput : lastOutput;
+        int deletes = deletesPending.size();
+        finishedOutput = null;
+        deletesDone.addAll(deletesPending);
+        deletesPending.clear();
+        String core = out.trim();
+        boolean nothing = out.equals(NOTHING);
+        boolean attach = core.isEmpty() ? out.indexOf('\n') >= 0
+            : VoicePunctuationRules.kindOf(core.substring(0, 1)) == VoicePunctuationRules.Kind.CLOSING;
+        if (deletes == 0 && !attach && out.equals(core) && !nothing) return;
+        try {
+            InputConnection connection = service == null ? null : service.getCurrentInputConnection();
+            if (connection == null) return;
+            CharSequence read = connection.getTextBeforeCursor(1024, 0);
+            if (read == null) return;
+            String text = read.toString();
+            String body = VoiceMarks.trimEnd(text);
+            String trailing = text.substring(body.length());
+            if (body.length() < core.length()
+                || !body.regionMatches(true, body.length() - core.length(), core, 0, core.length())) {
+                debug("field does not end with " + quote(core) + ": " + quote(body));
+                return;
+            }
+            String head = body.substring(0, body.length() - core.length());
+            String kept = head;
+            for (int index = 0; index < deletes; index++) {
+                String shorter = VoicePunctuationTransformer.dropLastWord(kept);
+                if (shorter == null) break;
+                kept = shorter;
+            }
+            String words = nothing ? "" : body.substring(head.length());
+            if (nothing) {
+                kept = VoiceMarks.trimEnd(kept);
+                String wanted = kept.isEmpty() || kept.endsWith("\n") ? kept : kept + " ";
+                if (!wanted.equals(text)) replaceEnd(connection, text, wanted);
+                debug("committed text fixed: " + quote(text) + " -> " + quote(wanted) + ", " + deletes + " word(s) deleted");
+                return;
+            }
+            if (out.startsWith("\n") || attach) {
+                kept = VoiceMarks.trimEnd(kept);
+            } else if (!kept.equals(head) && !kept.isEmpty() && !words.isEmpty()
+                && !Character.isWhitespace(kept.charAt(kept.length() - 1))) {
+                kept += " ";
+            }
+            // The field keeps SwiftKey's capitals; the line breaks and spaces are the gate's.
+            String written = (out.startsWith("\n") && !core.isEmpty() ? "\n" : "") + words
+                + (out.endsWith("\n") ? "\n" : "");
+            if (core.isEmpty() && out.indexOf('\n') >= 0) written = "\n";
+            String wanted = kept + written + (written.endsWith("\n") ? "" : trailing);
+            if (wanted.equals(text)) return;
+            if (written.endsWith("\n")) lineBreak = true;
+            replaceEnd(connection, text, wanted);
+            debug("committed text fixed: " + quote(text) + " -> " + quote(wanted)
+                + (deletes > 0 ? ", " + deletes + " word(s) deleted" : ""));
+        } catch (RuntimeException error) {
+            debug("fixing the committed text failed " + error);
+        }
+    }
+
+    /**
+     * The editor still holds composing text, which SwiftKey is about to commit: the selection updates may
+     * not have said so yet. Changing the text now would make SwiftKey type its words a second time.
+     */
+    private static boolean fieldComposing() {
+        try {
+            InputConnection connection = service == null ? null : service.getCurrentInputConnection();
+            if (connection == null) return false;
+            CharSequence text = connection.getTextBeforeCursor(1024, InputConnection.GET_TEXT_WITH_STYLES);
+            if (!(text instanceof android.text.Spanned)) return false;
+            return android.view.inputmethod.BaseInputConnection.getComposingSpanStart(
+                new android.text.SpannableString(text)) >= 0;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    /** Voice typing may still put a space at the start of a spoken new line; drop it. */
+    private static void trimSpaceAfterLineBreak() {
+        if (!lineBreak || composing() || selStart != selEnd || fieldComposing()) return;
+        lineBreak = false;
+        try {
+            InputConnection connection = service == null ? null : service.getCurrentInputConnection();
+            if (connection == null) return;
+            CharSequence read = connection.getTextBeforeCursor(1024, 0);
+            if (read == null) return;
+            String text = read.toString();
+            int newline = text.lastIndexOf('\n');
+            if (newline < 0) return;
+            int spaces = 0;
+            while (newline + 1 + spaces < text.length()
+                && (text.charAt(newline + 1 + spaces) == ' ' || text.charAt(newline + 1 + spaces) == '\u00A0')) {
+                spaces++;
+            }
+            if (spaces == 0) return;
+            replaceEnd(connection, text, text.substring(0, newline + 1) + text.substring(newline + 1 + spaces));
+            debug("trimmed " + spaces + " space(s) after a line break");
+        } catch (RuntimeException error) {
+            debug("trim after line break failed " + error);
+        }
+    }
+
+    /**
+     * SwiftKey committed the text before the pause after a spoken mark was over (listening stopped):
+     * rewrite the end of the committed text.
+     */
+    static void rewriteCommittedTail(List<VoicePunctuationRules.Rule> rules) {
+        if (composing() || selStart != selEnd || fieldComposing()) return;
+        try {
+            InputConnection connection = service == null ? null : service.getCurrentInputConnection();
+            if (connection == null) return;
+            CharSequence read = connection.getTextBeforeCursor(64, 0);
+            if (read == null) return;
+            String text = read.toString();
+            String body = VoiceMarks.trimEnd(text);
+            Object[] rewrite = VoicePunctuationTransformer.rewriteCommittedTail(body, rules);
+            debug("committed " + quote(body) + " rewrite " + (rewrite != null));
+            if (rewrite == null) return;
+            String wanted = body.substring(0, body.length() - (Integer) rewrite[0])
+                + VoiceMarks.trimEnd((String) rewrite[1]);
+            if (wanted.indexOf('\n') >= 0) lineBreak = true;
+            replaceEnd(connection, text, wanted);
+        } catch (RuntimeException error) {
+            debug("committed rewrite failed " + error);
+        }
+    }
+
+    /** Replaces the text before the cursor with wanted, changing only the end that differs, in one edit. */
+    private static void replaceEnd(InputConnection connection, String text, String wanted) {
+        int common = 0;
+        int limit = Math.min(text.length(), wanted.length());
+        while (common < limit && text.charAt(common) == wanted.charAt(common)) common++;
+        int deleteCount = text.length() - common;
+        String replacement = wanted.substring(common);
+        if (deleteCount == 0 && replacement.isEmpty()) return;
+        applying = true;
+        editedAt = android.os.SystemClock.uptimeMillis();
+        connection.beginBatchEdit();
+        try {
+            if (deleteCount > 0) connection.deleteSurroundingText(deleteCount, 0);
+            if (!replacement.isEmpty()) connection.commitText(replacement, 1);
+        } finally {
+            connection.endBatchEdit();
+            post(() -> applying = false);
+        }
+    }
+
+    static String quote(CharSequence text) {
+        if (text == null) return "null";
+        String value = text.toString();
+        if (value.length() > 60) value = "…" + value.substring(value.length() - 60);
+        return "\"" + value.replace("\n", "\\n") + "\"";
+    }
+
+    private static java.io.File logFile;
+
+    /** For spoken punctuation: logcat and getExternalFilesDir()/voice-punct.log (Samsung logcat turns over fast). */
+    static void debug(String line) {
+        Log.i(TAG, line);
+        try {
+            if (appContext == null) return;
+            if (logFile == null) {
+                java.io.File dir = appContext.getExternalFilesDir(null);
+                if (dir == null) return;
+                logFile = new java.io.File(dir, "voice-punct.log");
+            }
+            if (logFile.length() > 512 * 1024) {
+                java.io.File old = new java.io.File(logFile.getParentFile(), "voice-punct.old.log");
+                old.delete();
+                logFile.renameTo(old);
+            }
+            try (java.io.FileWriter writer = new java.io.FileWriter(logFile, true)) {
+                writer.write(new java.text.SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(new java.util.Date())
+                    + " " + line + "\n");
+            }
+        } catch (java.io.IOException | RuntimeException ignored) {
+        }
     }
 
     /**
@@ -367,7 +709,7 @@ public final class VoiceTypingHooks {
             if (results.isEmpty()) return null;
             Object first = results.get(0);
             String text = ((String) field(first, "a")).trim();
-            if (!SpokenPunctuation.startsWithMark(text) || text.length() < 2) return null;
+            if (!VoiceMarks.startsWithMark(text) || text.length() < 2) return null;
             String rest = text.substring(1).trim();
             if (rest.isEmpty()) return null;
             return new Object[] {segment(segment, first, text.substring(0, 1)), segment(segment, first, rest)};

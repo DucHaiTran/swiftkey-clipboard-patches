@@ -52,7 +52,7 @@ final class TranslatorVoiceInput implements RecognitionListener {
     private String spoken = "";
     /** Finished sentences and the current words. */
     private String heard = "";
-    private final PauseMarks marks = new PauseMarks();
+    private final VoiceMarks marks = new VoiceMarks(null, true);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable paused = this::paused;
     private boolean listening;
@@ -194,6 +194,8 @@ final class TranslatorVoiceInput implements RecognitionListener {
         spoken = "";
         heard = "";
         marks.clear();
+        marks.settings(VoiceTypingHooks.activeRules(), VoiceTypingHooks.autoCapitalize());
+        marks.before(typed);
         listening = true;
         usedMic = true;
         heardSomething = false;
@@ -314,7 +316,7 @@ final class TranslatorVoiceInput implements RecognitionListener {
         heard = spoken + texts.get(0).trim();
         if (finished) spoken = heard + " ";
         heardSomething = true;
-        if (VoiceTypingHooks.spokenPunctuation()) {
+        {
             boolean restart = marks.update(heard);
             if (restart || !marks.waiting()) handler.removeCallbacks(paused);
             if (restart) handler.postDelayed(paused, VoiceTypingHooks.punctuationDelay(context));
@@ -331,7 +333,18 @@ final class TranslatorVoiceInput implements RecognitionListener {
 
     /** SwiftKey translates whatever the box holds whenever it changes. */
     private void write() {
-        String text = join(typed, marks.write(heard));
+        VoicePunctuationTransformer.Result result = marks.result(heard);
+        // "Xóa từ" said first removes words the box held before the microphone started.
+        String base = typed;
+        for (int index = 0; index < result.committedDeletes.size(); index++) {
+            String shorter = VoicePunctuationTransformer.dropLastWord(base);
+            if (shorter == null) break;
+            base = shorter;
+        }
+        String words = VoiceMarks.trimEnd(result.text);
+        if (!base.equals(typed) && !base.isEmpty() && !words.isEmpty() && !base.endsWith("\n")) base += " ";
+        String text = join(base, words);
+        VoiceTypingHooks.debug("translator heard=" + VoiceTypingHooks.quote(heard) + " out=" + VoiceTypingHooks.quote(text));
         if (field.getText() != null && text.contentEquals(field.getText())) return;
         field.setText(text);
         field.setSelection(field.getText().length());
@@ -339,7 +352,7 @@ final class TranslatorVoiceInput implements RecognitionListener {
 
     /** The text so far and the next words; a mark goes directly after the previous word. */
     static String join(String before, String words) {
-        if (!SpokenPunctuation.startsWithMark(words)) return before + words;
+        if (!VoiceMarks.startsWithMark(words)) return before + words;
         int end = before.length();
         while (end > 0 && before.charAt(end - 1) == ' ') end--;
         return before.substring(0, end) + words;

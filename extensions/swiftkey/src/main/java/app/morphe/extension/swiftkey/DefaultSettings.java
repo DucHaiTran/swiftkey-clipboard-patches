@@ -66,7 +66,7 @@ public final class DefaultSettings {
         KEYS.put(ToolbarHooks.PREFS, new String[]{"enabled", "order"});
         KEYS.put(VoiceTypingHooks.PREFS, new String[]{VoiceTypingHooks.KEY_STOP_AFTER_SEND,
             VoiceTypingHooks.KEY_SPOKEN_PUNCTUATION, VoiceTypingHooks.KEY_PUNCTUATION_DELAY,
-            VoiceTypingHooks.KEY_TOOLBAR});
+            VoiceTypingHooks.KEY_TOOLBAR, VoiceTypingHooks.KEY_AUTO_CAPITALIZE, VoiceTypingHooks.KEY_PUNCTUATION_RULES});
     }
 
     /** The layout chosen for each typing language, such as "vi_VN_layout". */

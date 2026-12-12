@@ -1,6 +1,15 @@
 package app.morphe.extension.swiftkey;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.text.InputType;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -62,11 +71,11 @@ public final class VoiceTypingSettingsActivity extends Activity {
         return view;
     }
 
-    /** The pause after "chấm" or "phẩy", from 0.5 to 3 seconds in steps of 0.1. */
+    /** The pause after a spoken mark, from 0.25 to 2 seconds in steps of 0.25. */
     private void addDelay(LinearLayout body, SharedPreferences prefs) {
         TextView label = text("", 15, false, false);
         SeekBar bar = new SeekBar(this);
-        int step = 100;
+        int step = VoiceTypingHooks.DELAY_STEP;
         bar.setMax((VoiceTypingHooks.MAX_DELAY - VoiceTypingHooks.MIN_DELAY) / step);
         bar.setProgress((VoiceTypingHooks.punctuationDelay(this) - VoiceTypingHooks.MIN_DELAY) / step);
         bar.setMinimumHeight(dp(48));
@@ -87,8 +96,179 @@ public final class VoiceTypingSettingsActivity extends Activity {
     }
 
     private void showDelay(TextView label, int delay) {
-        label.setText(String.format(Texts.vietnamese(this) ? new Locale("vi") : Locale.ENGLISH,
-            tr("Pause before the mark: %.1f seconds", "Ngừng bao lâu thì ra dấu: %.1f giây"), delay / 1000f));
+        label.setText(tr("Pause before the mark: ", "Ngừng bao lâu thì ra dấu: ") + seconds(delay, Texts.vietnamese(this))
+            + tr(" seconds", " giây"));
+    }
+
+    /** 500 gives "0.5", or "0,5" in Vietnamese; no trailing zeros. */
+    static String seconds(int millis, boolean vietnamese) {
+        String value = BigDecimal.valueOf(millis).movePointLeft(3).stripTrailingZeros().toPlainString();
+        return vietnamese ? value.replace('.', ',') : value;
+    }
+
+    // ---- Spoken phrases ----
+
+    private static final String NEWLINE_SYMBOL = "↵";
+    private static final String SPACE_SYMBOL = "␣";
+    private static final String[] QUICK_MARKS = {".", ",", "?", "!", ":", ";", "…", "(", ")", "\"", "-", "/",
+        NEWLINE_SYMBOL, SPACE_SYMBOL, VoicePunctuationRules.DELETE_WORD_MARK};
+    private LinearLayout ruleList;
+
+    private void addRules(LinearLayout body) {
+        body.addView(text(tr("Spoken phrases", "Cụm từ đọc dấu"), 16, true, false));
+        body.addView(text(tr("Each phrase becomes its mark when you pause after it. \"Xóa từ\" removes the word before it.",
+            "Mỗi cụm từ thành dấu khi bạn ngừng sau nó. \"Xóa từ\" xóa từ đứng trước."), 14, false, true));
+        body.addView(row(tr("Add a phrase", "Thêm cụm từ"), tr("Your own phrase and the mark it types",
+            "Cụm từ của bạn và dấu nó gõ ra"), view -> showEditor(-1)));
+        body.addView(row(tr("Restore the defaults", "Khôi phục mặc định"), tr("Brings back the built-in list",
+            "Đưa danh sách về như ban đầu"), view -> new AlertDialog.Builder(this)
+                .setTitle(tr("Restore the defaults", "Khôi phục mặc định"))
+                .setMessage(tr("Your own phrases and changes will be removed.", "Các cụm từ tự thêm và thay đổi sẽ bị xóa."))
+                .setPositiveButton(tr("Restore", "Khôi phục"), (dialog, which) -> {
+                    VoiceTypingHooks.writeRules(this, null);
+                    showRules();
+                })
+                .setNegativeButton(tr("Cancel", "Hủy"), null)
+                .show()));
+        ruleList = new LinearLayout(this);
+        ruleList.setOrientation(LinearLayout.VERTICAL);
+        body.addView(ruleList);
+        showRules();
+    }
+
+    private LinearLayout row(String title, String summary, android.view.View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setMinimumHeight(dp(56));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+        TextView first = text(title, 16, false, false);
+        first.setPadding(0, dp(2), 0, 0);
+        TextView second = text(summary, 13, false, true);
+        second.setPadding(0, 0, 0, dp(2));
+        row.addView(first);
+        row.addView(second);
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
+        row.setBackgroundResource(ripple.resourceId);
+        row.setClickable(true);
+        row.setOnClickListener(click);
+        return row;
+    }
+
+    private void showRules() {
+        ruleList.removeAllViews();
+        List<VoicePunctuationRules.Rule> rules = VoiceTypingHooks.readRules(this);
+        ruleList.addView(text(tr("Phrases", "Danh sách") + " (" + rules.size() + ")", 14, true, true));
+        for (int index = 0; index < rules.size(); index++) {
+            VoicePunctuationRules.Rule rule = rules.get(index);
+            int position = index;
+            String state = rule.enabled ? tr("On", "Bật") : tr("Off", "Tắt");
+            String origin = rule.builtIn ? tr("Built in", "Có sẵn") : tr("Your own", "Tự thêm");
+            ruleList.addView(row("“" + rule.phrase + "”  →  " + markLabel(rule.mark), state + " · " + origin,
+                view -> showEditor(position)));
+        }
+    }
+
+    private String markLabel(String mark) {
+        if ("\n".equals(mark)) return NEWLINE_SYMBOL + " " + tr("New line", "Xuống dòng");
+        if (" ".equals(mark)) return SPACE_SYMBOL + " " + tr("Space", "Dấu cách");
+        if (VoicePunctuationRules.DELETE_WORD_MARK.equals(mark)) return mark + " " + tr("Delete the word before", "Xóa từ trước");
+        return mark;
+    }
+
+    private static String markToField(String mark) {
+        if ("\n".equals(mark)) return NEWLINE_SYMBOL;
+        if (" ".equals(mark)) return SPACE_SYMBOL;
+        return mark;
+    }
+
+    private static String fieldToMark(String field) {
+        if (field == null) return "";
+        if (field.contains(NEWLINE_SYMBOL)) return "\n";
+        if (field.equals(SPACE_SYMBOL) || (!field.isEmpty() && field.trim().isEmpty())) return " ";
+        return field.trim();
+    }
+
+    private void showEditor(int position) {
+        List<VoicePunctuationRules.Rule> rules = new ArrayList<>(VoiceTypingHooks.readRules(this));
+        VoicePunctuationRules.Rule existing = position >= 0 && position < rules.size() ? rules.get(position) : null;
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(20), dp(12), dp(20), dp(4));
+        container.addView(text(tr("Spoken phrase", "Cụm từ khi nói"), 13, false, true));
+        EditText phraseInput = new EditText(this);
+        phraseInput.setSingleLine(true);
+        phraseInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        phraseInput.setHint(tr("for example: chấm hỏi", "ví dụ: chấm hỏi"));
+        if (existing != null) {
+            phraseInput.setText(existing.phrase);
+            phraseInput.setSelection(existing.phrase.length());
+        }
+        container.addView(phraseInput);
+        container.addView(text(tr("Mark", "Dấu"), 13, false, true));
+        EditText markInput = new EditText(this);
+        markInput.setSingleLine(true);
+        markInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        markInput.setHint(tr("1 to 8 characters", "1 đến 8 ký tự"));
+        if (existing != null) markInput.setText(markToField(existing.mark));
+        container.addView(markInput);
+        HorizontalScrollView quickScroll = new HorizontalScrollView(this);
+        quickScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout quickRow = new LinearLayout(this);
+        for (String quick : QUICK_MARKS) {
+            Button chip = new Button(this, null, android.R.attr.buttonStyleSmall);
+            chip.setText(quick);
+            chip.setAllCaps(false);
+            chip.setMinWidth(dp(40));
+            chip.setMinimumWidth(dp(40));
+            chip.setOnClickListener(view -> {
+                markInput.setText(quick);
+                markInput.setSelection(quick.length());
+            });
+            quickRow.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+        }
+        quickScroll.addView(quickRow);
+        container.addView(quickScroll);
+        CheckBox enabledBox = new CheckBox(this);
+        enabledBox.setText(tr("On", "Bật"));
+        enabledBox.setChecked(existing == null || existing.enabled);
+        // Tinted like the text, so the box shows on a dark dialog too.
+        int color = phraseInput.getCurrentTextColor();
+        enabledBox.setTextColor(color);
+        enabledBox.setButtonTintList(ColorStateList.valueOf(color));
+        container.addView(enabledBox);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            .setTitle(existing == null ? tr("Add a phrase", "Thêm cụm từ") : tr("Edit the phrase", "Sửa cụm từ"))
+            .setView(container)
+            .setPositiveButton(tr("Save", "Lưu"), (dialog, which) -> {
+                String phrase = phraseInput.getText() == null ? "" : phraseInput.getText().toString();
+                String mark = fieldToMark(markInput.getText() == null ? "" : markInput.getText().toString());
+                if (!VoicePunctuationRules.isValidPhrase(phrase) || !VoicePunctuationRules.isValidMark(mark)) {
+                    android.widget.Toast.makeText(this, tr("The phrase needs 1 to 40 characters and the mark 1 to 8.",
+                        "Cụm từ cần 1–40 ký tự và dấu cần 1–8 ký tự."), android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                VoicePunctuationRules.Rule updated = new VoicePunctuationRules.Rule(phrase, mark, enabledBox.isChecked(),
+                    existing != null && existing.builtIn && VoicePunctuationRules.normalize(phrase).equals(existing.key));
+                if (existing != null) rules.set(position, updated); else rules.add(0, updated);
+                VoiceTypingHooks.writeRules(this, rules);
+                showRules();
+            })
+            .setNegativeButton(tr("Cancel", "Hủy"), null);
+        if (existing != null) {
+            builder.setNeutralButton(tr("Delete", "Xóa"), (dialog, which) -> {
+                rules.remove(position);
+                VoiceTypingHooks.writeRules(this, rules.isEmpty() ? null : rules);
+                showRules();
+            });
+        }
+        AlertDialog dialog = builder.create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        dialog.show();
+        phraseInput.requestFocus();
     }
 
     private void buildScreen() {
@@ -119,13 +299,17 @@ public final class VoiceTypingSettingsActivity extends Activity {
             "Khi WhatsApp, Telegram… xóa ô soạn thảo sau lúc bạn bấm Gửi, bàn phím dừng nghe "
             + "và không chèn lại đoạn tin đã gửi."), 14, false, true));
         body.addView(toggle(tr("Say punctuation", "Đọc dấu câu"), VoiceTypingHooks.KEY_SPOKEN_PUNCTUATION, true, prefs));
-        body.addView(text(tr("Say \"chấm\" or \"phẩy\" and pause to type \".\" or \",\"; also \"chấm hỏi\", \"chấm than\" and "
-            + "\"chấm phẩy\". If you go on speaking, the word stays a word. \"Dấu chấm\", \"dấu phẩy\" and \"dấu hai chấm\" "
-            + "type the mark without a pause.",
-            "Nói \"chấm\" hoặc \"phẩy\" rồi ngừng một chút để gõ \".\" hoặc \",\"; có thể nói cả \"chấm hỏi\", \"chấm than\", "
-            + "\"chấm phẩy\". Nếu bạn nói tiếp ngay thì chữ được giữ nguyên. Nói \"dấu chấm\", \"dấu phẩy\", \"dấu hai chấm\" "
-            + "thì ra dấu luôn, không cần ngừng."), 14, false, true));
+        body.addView(text(tr("Say \"chấm\", \"phẩy\", \"chấm hỏi\", \"xuống dòng\"… and pause to type the mark. If you go on "
+            + "speaking at once, the word stays a word. \"3 phẩy 5\" and \"google chấm com\" are joined without a pause. "
+            + "Say \"xóa từ\" and pause to remove the word before it.",
+            "Nói \"chấm\", \"phẩy\", \"chấm hỏi\", \"xuống dòng\"… rồi ngừng một chút để gõ dấu. Nếu nói tiếp ngay thì chữ "
+            + "được giữ nguyên. \"3 phẩy 5\", \"google chấm com\" được viết liền, không cần ngừng. Nói \"xóa từ\" rồi ngừng "
+            + "để xóa từ đứng trước."), 14, false, true));
         addDelay(body, prefs);
+        body.addView(toggle(tr("Capitalize sentences", "Tự viết hoa đầu câu"), VoiceTypingHooks.KEY_AUTO_CAPITALIZE, true, prefs));
+        body.addView(text(tr("Capital letter after \". ? ! …\" and at the start of a line.",
+            "Viết hoa chữ đầu sau \". ? ! …\" và ở đầu dòng."), 14, false, true));
+        addRules(body);
         body.addView(toggle(tr("Toolbar while speaking or translating", "Thanh công cụ khi nói và dịch"), VoiceTypingHooks.KEY_TOOLBAR, true, prefs));
         body.addView(text(tr("Keeps the toolbar above the voice bar and the translator. The arrow at the left of the suggestions hides and "
             + "shows it.",

@@ -1,0 +1,521 @@
+package app.morphe.extension.swiftkey;
+
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.Locale;
+
+/**
+ * Turns spoken punctuation in a voice typing hypothesis into marks before Gboard shows it.
+ *
+ * <p>A phrase is only turned into its mark once it has been confirmed: it ended the hypothesis
+ * and the speaker paused there. Confirmed phrases are remembered by word position, so the
+ * recognizer's later, longer hypotheses keep them converted. Marks get the spacing typed text
+ * has, and sentences and new lines start with a capital letter.
+ *
+ * <p>Two exceptions need no pause: "3 phẩy 5" and "google chấm com" are written "3,5" and
+ * "google.com" at once. Marks the recognizer put itself are not doubled: "xong, phẩy" gives
+ * "xong, ".
+ */
+final class VoicePunctuationTransformer {
+    static final class Token {
+        final int start;
+        final int end;
+        final String norm;
+
+        Token(int start, int end, String norm) {
+            this.start = start;
+            this.end = end;
+            this.norm = norm;
+        }
+    }
+
+    static final class Result {
+        final String text;
+        final String[] segments;
+        final boolean changed;
+        /** Keys of "delete word" commands with no word before them here: theirs is committed. */
+        final List<String> committedDeletes;
+
+        Result(String text, String[] segments, boolean changed, List<String> committedDeletes) {
+            this.text = text;
+            this.segments = segments;
+            this.changed = changed;
+            this.committedDeletes = committedDeletes;
+        }
+    }
+
+    private static final class Occurrence {
+        final int first;
+        final VoicePunctuationRules.Rule rule;
+        /** "3 phẩy 5", "google chấm com": the mark joins the words on both sides. */
+        final boolean glue;
+
+        Occurrence(int first, VoicePunctuationRules.Rule rule, boolean glue) {
+            this.first = first;
+            this.rule = rule;
+            this.glue = glue;
+        }
+    }
+
+    private static final class Piece {
+        final int rawStart;
+        final int rawEnd;
+        String text;
+        /** Same length as its raw range, so it can be split at segment borders. */
+        final boolean verbatim;
+        /** Raw offset whose segment gets a replaced piece: the phrase's last character. */
+        final int anchor;
+
+        Piece(int rawStart, int rawEnd, String text, boolean verbatim) {
+            this(rawStart, rawEnd, text, verbatim, Math.max(rawStart, rawEnd - 1));
+        }
+
+        Piece(int rawStart, int rawEnd, String text, boolean verbatim, int anchor) {
+            this.rawStart = rawStart;
+            this.rawEnd = rawEnd;
+            this.text = text;
+            this.verbatim = verbatim;
+            this.anchor = anchor;
+        }
+    }
+
+    /** Marks the recognizer may put after a word itself. */
+    private static final String RECOGNIZER_MARKS = ".,;:!?";
+    private static final Set<String> DOMAINS = new HashSet<>(Arrays.asList(
+            "com", "vn", "net", "org", "edu", "gov", "io", "app"));
+
+    private VoicePunctuationTransformer() {}
+
+    /** Lower case, composed accents, without marks the recognizer put at the end of the word. */
+    static String normalizeWord(String word) {
+        String text = Normalizer.normalize(word, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        int end = text.length();
+        while (end > 0 && RECOGNIZER_MARKS.indexOf(text.charAt(end - 1)) >= 0) end--;
+        return end == 0 ? text : text.substring(0, end);
+    }
+
+    static List<Token> tokenize(String raw) {
+        List<Token> tokens = new ArrayList<>();
+        int index = 0;
+        int length = raw.length();
+        while (index < length) {
+            while (index < length && Character.isWhitespace(raw.charAt(index))) index++;
+            int start = index;
+            while (index < length && !Character.isWhitespace(raw.charAt(index))) index++;
+            if (index > start) {
+                tokens.add(new Token(start, index, normalizeWord(raw.substring(start, index))));
+            }
+        }
+        return tokens;
+    }
+
+    /** Identifies one phrase occurrence across the recognizer's successive hypotheses. */
+    static String key(List<Token> tokens, int first, VoicePunctuationRules.Rule rule) {
+        return first + ":" + rule.key + ":" + (first > 0 ? tokens.get(first - 1).norm : "");
+    }
+
+    private static boolean matches(List<Token> tokens, int first, VoicePunctuationRules.Rule rule) {
+        if (first < 0 || first + rule.words.length > tokens.size()) return false;
+        for (int index = 0; index < rule.words.length; index++) {
+            if (!rule.words[index].equals(tokens.get(first + index).norm)) return false;
+        }
+        return true;
+    }
+
+    /** Keys of the phrases that end the text: "hai chấm xuống dòng" gives two. */
+    static List<String> trailingKeys(String raw, List<VoicePunctuationRules.Rule> active) {
+        List<String> keys = new ArrayList<>();
+        if (raw == null || active.isEmpty()) return keys;
+        List<Token> tokens = tokenize(raw);
+        int end = tokens.size();
+        while (end > 0) {
+            VoicePunctuationRules.Rule found = null;
+            for (VoicePunctuationRules.Rule rule : active) {
+                if (matches(tokens, end - rule.words.length, rule)) {
+                    found = rule;
+                    break;
+                }
+            }
+            if (found == null) break;
+            int first = end - found.words.length;
+            keys.add(0, key(tokens, first, found));
+            end = first;
+        }
+        return keys;
+    }
+
+    /**
+     * @param segments the recognizer's text pieces, joined they are the hypothesis
+     * @param before   committed text before the hypothesis; null when unknown
+     */
+    static Result transform(String[] segments, String before,
+            List<VoicePunctuationRules.Rule> active, Collection<String> confirmed,
+            boolean capitalize) {
+        StringBuilder joined = new StringBuilder();
+        for (String segment : segments) joined.append(segment == null ? "" : segment);
+        String raw = joined.toString();
+        List<Token> tokens = tokenize(raw);
+
+        List<Occurrence> occurrences = new ArrayList<>();
+        int index = 0;
+        while (index < tokens.size()) {
+            VoicePunctuationRules.Rule found = null;
+            boolean glue = false;
+            if (!confirmed.isEmpty()) {
+                for (VoicePunctuationRules.Rule rule : active) {
+                    if (matches(tokens, index, rule)
+                            && confirmed.contains(key(tokens, index, rule))) {
+                        found = rule;
+                        break;
+                    }
+                }
+            }
+            if (found == null) {
+                found = glue(tokens, index, active);
+                glue = found != null;
+            }
+            if (found != null) {
+                occurrences.add(new Occurrence(index, found, glue));
+                index += found.words.length;
+            } else {
+                index++;
+            }
+        }
+
+        List<Piece> pieces = new ArrayList<>();
+        int pos = 0;
+        boolean atStart = before != null && (before.isEmpty()
+                || Character.isWhitespace(before.charAt(before.length() - 1)));
+        if (atStart) {
+            int lead = 0;
+            while (lead < raw.length() && Character.isWhitespace(raw.charAt(lead))) lead++;
+            if (lead > 0) {
+                pieces.add(new Piece(0, lead, "", false));
+                pos = lead;
+            }
+        }
+        List<String> committedDeletes = new ArrayList<>();
+        for (Occurrence occurrence : occurrences) {
+            Token firstToken = tokens.get(occurrence.first);
+            Token lastToken = tokens.get(occurrence.first + occurrence.rule.words.length - 1);
+            VoicePunctuationRules.Kind kind = occurrence.rule.kind;
+            int phraseStart = Math.max(pos, firstToken.start);
+            if (kind == VoicePunctuationRules.Kind.DELETE_WORD) {
+                if (phraseStart > pos) {
+                    pieces.add(new Piece(pos, phraseStart, raw.substring(pos, phraseStart), true));
+                }
+                String kept = dropLastWord(joined(pieces));
+                if (kept == null) {
+                    // Nothing said before it in this hypothesis: the word is in the field.
+                    committedDeletes.add(key(tokens, occurrence.first, occurrence.rule));
+                    kept = "";
+                }
+                truncate(pieces, kept.length());
+                int after = lastToken.end;
+                if (kept.isEmpty() || kept.endsWith("\n")) {
+                    while (after < raw.length() && Character.isWhitespace(raw.charAt(after))) {
+                        after++;
+                    }
+                }
+                pieces.add(new Piece(phraseStart, after, "", false, lastToken.end - 1));
+                pos = after;
+                continue;
+            }
+            int replaceFrom = phraseStart;
+            boolean attachLeft = occurrence.glue || kind == VoicePunctuationRules.Kind.CLOSING
+                    || kind == VoicePunctuationRules.Kind.NEWLINE
+                    || kind == VoicePunctuationRules.Kind.SPACE;
+            if (attachLeft) {
+                while (replaceFrom > pos && Character.isWhitespace(raw.charAt(replaceFrom - 1))) {
+                    replaceFrom--;
+                }
+            }
+            if (replaceFrom > pos) {
+                pieces.add(new Piece(pos, replaceFrom, raw.substring(pos, replaceFrom), true));
+            }
+            if (attachLeft) trimTrailingSpaces(pieces);
+            if (occurrence.glue || kind == VoicePunctuationRules.Kind.CLOSING) {
+                dropRecognizerMarks(pieces);
+            }
+            int after = lastToken.end;
+            String text;
+            if (occurrence.glue) {
+                while (after < raw.length() && Character.isWhitespace(raw.charAt(after))) after++;
+                pieces.add(new Piece(replaceFrom, after, occurrence.rule.mark, false,
+                        lastToken.end - 1));
+                pos = after;
+                continue;
+            }
+            switch (kind) {
+                case CLOSING:
+                    while (after < raw.length() && Character.isWhitespace(raw.charAt(after))) {
+                        after++;
+                    }
+                    text = occurrence.rule.mark + " ";
+                    break;
+                case NEWLINE:
+                    while (after < raw.length() && Character.isWhitespace(raw.charAt(after))) {
+                        after++;
+                    }
+                    text = "\n";
+                    break;
+                case OPENING:
+                    while (after < raw.length() && Character.isWhitespace(raw.charAt(after))) {
+                        after++;
+                    }
+                    text = occurrence.rule.mark;
+                    break;
+                case SPACE:
+                    text = " ";
+                    break;
+                default:
+                    text = occurrence.rule.mark;
+                    break;
+            }
+            pieces.add(new Piece(replaceFrom, after, text, false, lastToken.end - 1));
+            pos = after;
+        }
+        if (pos < raw.length()) {
+            pieces.add(new Piece(pos, raw.length(), raw.substring(pos), true));
+        }
+
+        if (capitalize) capitalize(pieces, before);
+
+        StringBuilder out = new StringBuilder();
+        for (Piece piece : pieces) out.append(piece.text);
+        String text = out.toString();
+        String[] result = split(pieces, segments, raw.length());
+        return new Result(text, result, !text.equals(raw), committedDeletes);
+    }
+
+    private static String joined(List<Piece> pieces) {
+        StringBuilder out = new StringBuilder();
+        for (Piece piece : pieces) out.append(piece.text);
+        return out.toString();
+    }
+
+    /** Keeps the first length characters of the pieces' text. */
+    private static void truncate(List<Piece> pieces, int length) {
+        int remaining = length;
+        for (Piece piece : pieces) {
+            int size = piece.text.length();
+            if (remaining >= size) {
+                remaining -= size;
+            } else {
+                piece.text = piece.text.substring(0, remaining);
+                remaining = 0;
+            }
+        }
+    }
+
+    /**
+     * The text without its last word and the spaces around it, as "xóa từ" wants. A run of
+     * symbols (a mark) or a line break counts as one word. Null when there is no word.
+     */
+    static String dropLastWord(String text) {
+        if (text == null) return null;
+        int index = text.length();
+        while (index > 0 && isSpace(text.charAt(index - 1))) index--;
+        if (index == 0) return null;
+        if (text.charAt(index - 1) == '\n') {
+            index--;
+        } else {
+            boolean word = isWordCodePoint(text.codePointBefore(index));
+            while (index > 0) {
+                int cp = text.codePointBefore(index);
+                if (Character.isWhitespace(cp) || isWordCodePoint(cp) != word) break;
+                index -= Character.charCount(cp);
+            }
+        }
+        while (index > 0 && isSpace(text.charAt(index - 1))) index--;
+        return text.substring(0, index);
+    }
+
+    private static boolean isSpace(char c) {
+        return c != '\n' && Character.isWhitespace(c) || c == '\u00A0';
+    }
+
+    private static boolean isWordCodePoint(int cp) {
+        if (Character.isLetterOrDigit(cp) || cp == '_') return true;
+        int type = Character.getType(cp);
+        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK;
+    }
+
+    /**
+     * "3 phẩy 5" and "google chấm com": the rule of the single word "phẩy" or "chấm" at index when
+     * it stands between numbers or before a domain ending, else null.
+     */
+    private static VoicePunctuationRules.Rule glue(List<Token> tokens, int index,
+            List<VoicePunctuationRules.Rule> active) {
+        if (index == 0 || index + 1 >= tokens.size()) return null;
+        String word = tokens.get(index).norm;
+        boolean comma = word.equals("phẩy");
+        if (!comma && !word.equals("chấm")) return null;
+        String previous = tokens.get(index - 1).norm;
+        String next = tokens.get(index + 1).norm;
+        boolean number = !previous.isEmpty() && !next.isEmpty()
+                && Character.isDigit(previous.charAt(previous.length() - 1))
+                && Character.isDigit(next.charAt(0));
+        boolean domain = !comma && DOMAINS.contains(next);
+        if (!number && !domain) return null;
+        for (VoicePunctuationRules.Rule rule : active) {
+            if (rule.words.length == 1 && rule.key.equals(word)
+                    && rule.mark.equals(comma ? "," : ".")) {
+                return rule;
+            }
+        }
+        return null;
+    }
+
+    /** The recognizer may have put a mark where one is said: keep only the spoken one. */
+    private static void dropRecognizerMarks(List<Piece> pieces) {
+        for (int index = pieces.size() - 1; index >= 0; index--) {
+            Piece piece = pieces.get(index);
+            if (piece.text.isEmpty()) continue;
+            if (!piece.verbatim) return;
+            int end = piece.text.length();
+            while (end > 0 && RECOGNIZER_MARKS.indexOf(piece.text.charAt(end - 1)) >= 0) end--;
+            if (end == piece.text.length()) return;
+            while (end > 0 && piece.text.charAt(end - 1) == ' ') end--;
+            piece.text = piece.text.substring(0, end);
+            return;
+        }
+    }
+
+    /** Drops spaces that a mark before this one left at the end of the output. */
+    private static void trimTrailingSpaces(List<Piece> pieces) {
+        for (int index = pieces.size() - 1; index >= 0; index--) {
+            Piece piece = pieces.get(index);
+            if (piece.verbatim) return;
+            int end = piece.text.length();
+            while (end > 0 && piece.text.charAt(end - 1) == ' ') end--;
+            piece.text = piece.text.substring(0, end);
+            if (end > 0) return;
+        }
+    }
+
+    private static void capitalize(List<Piece> pieces, String before) {
+        StringBuilder all = new StringBuilder();
+        for (Piece piece : pieces) all.append(piece.text);
+        String text = all.toString();
+        char[] chars = text.toCharArray();
+        boolean changed = false;
+        for (int index = 0; index < chars.length; index++) {
+            char c = chars[index];
+            if (!Character.isLetter(c) || Character.isUpperCase(c)) continue;
+            // Only the first letter of a word; the hypothesis itself starts a new word.
+            if (index > 0 && !Character.isWhitespace(chars[index - 1])
+                    && !VoicePunctuationRules.isOpening(chars[index - 1])) {
+                continue;
+            }
+            if (startsSentence(chars, index, before)) {
+                char upper = Character.toUpperCase(c);
+                if (upper != c) {
+                    chars[index] = upper;
+                    changed = true;
+                }
+            }
+        }
+        if (!changed) return;
+        int offset = 0;
+        for (Piece piece : pieces) {
+            int length = piece.text.length();
+            piece.text = new String(chars, offset, length);
+            offset += length;
+        }
+    }
+
+    /** True when only spaces and opening marks stand between index and a sentence end. */
+    private static boolean startsSentence(char[] chars, int index, String before) {
+        // Voice typing puts a space between its text and the text before it.
+        boolean sawSpace = index == 0;
+        int cursor = index - 1;
+        while (cursor >= 0) {
+            char c = chars[cursor];
+            if (c == '\n') return true;
+            if (Character.isWhitespace(c)) {
+                sawSpace = true;
+            } else if (!VoicePunctuationRules.isOpening(c)) {
+                return sawSpace && VoicePunctuationRules.endsSentence(c);
+            }
+            cursor--;
+        }
+        if (before == null) return false;
+        for (int at = before.length() - 1; at >= 0; at--) {
+            char c = before.charAt(at);
+            if (c == '\n') return true;
+            if (Character.isWhitespace(c)) {
+                sawSpace = true;
+            } else if (!VoicePunctuationRules.isOpening(c)) {
+                return sawSpace && VoicePunctuationRules.endsSentence(c);
+            }
+        }
+        return true; // start of the field
+    }
+
+    /** Gives every piece back to the segment its raw text came from. */
+    private static String[] split(List<Piece> pieces, String[] segments, int rawLength) {
+        int count = segments.length;
+        StringBuilder[] out = new StringBuilder[count];
+        int[] starts = new int[count + 1];
+        for (int index = 0; index < count; index++) {
+            out[index] = new StringBuilder();
+            starts[index + 1] = starts[index]
+                    + (segments[index] == null ? 0 : segments[index].length());
+        }
+        if (count == 0) return new String[0];
+        for (Piece piece : pieces) {
+            if (piece.verbatim && piece.text.length() == piece.rawEnd - piece.rawStart) {
+                for (int index = 0; index < count; index++) {
+                    int from = Math.max(piece.rawStart, starts[index]);
+                    int to = Math.min(piece.rawEnd, starts[index + 1]);
+                    if (to > from) {
+                        out[index].append(piece.text, from - piece.rawStart, to - piece.rawStart);
+                    }
+                }
+            } else {
+                out[segmentOf(starts, Math.min(piece.anchor, Math.max(0, rawLength - 1)))]
+                        .append(piece.text);
+            }
+        }
+        String[] result = new String[count];
+        for (int index = 0; index < count; index++) result[index] = out[index].toString();
+        return result;
+    }
+
+    private static int segmentOf(int[] starts, int position) {
+        int count = starts.length - 1;
+        for (int index = 0; index < count; index++) {
+            if (position >= starts[index] && position < starts[index + 1]) return index;
+        }
+        for (int index = count - 1; index >= 0; index--) {
+            if (starts[index + 1] > starts[index]) return index;
+        }
+        return Math.max(0, count - 1);
+    }
+
+    /**
+     * For text Gboard already committed: how to rewrite its end when it ends with a phrase.
+     * Returns {deleteCount, replacement} or null.
+     */
+    static Object[] rewriteCommittedTail(String before, List<VoicePunctuationRules.Rule> active) {
+        if (before == null || before.isEmpty()) return null;
+        List<String> keys = trailingKeys(before, active);
+        if (keys.isEmpty()) return null;
+        List<Token> tokens = tokenize(before);
+        if (tokens.size() <= 1) return null; // a lone word may be meant as the word
+        Result result = transform(new String[] {before}, null, active, keys, false);
+        if (!result.changed) return null;
+        String text = result.text;
+        int common = 0;
+        int limit = Math.min(text.length(), before.length());
+        while (common < limit && text.charAt(common) == before.charAt(common)) common++;
+        return new Object[] {before.length() - common, text.substring(common)};
+    }
+}
