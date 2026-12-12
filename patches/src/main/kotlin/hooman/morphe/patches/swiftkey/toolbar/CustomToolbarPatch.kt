@@ -59,6 +59,14 @@ private val customToolbarResources = resourcePatch {
             </vector>
         """.trimIndent())
         // Icons of the edit shortcuts (ToolbarEditActions), white like SwiftKey's own toolbar icons.
+        // Switch keyboard: GboardSamsung's icon, two opposite arrows over a keyboard, on a 960 grid.
+        get("res/drawable/morphe_toolbar_switch_keyboard.xml").writeText("""
+            <vector xmlns:android="http://schemas.android.com/apk/res/android"
+                android:width="24dp" android:height="24dp"
+                android:viewportWidth="960" android:viewportHeight="960">
+                <path android:fillColor="#ffffffff" android:pathData="M140,400H820A60,60 0 0 1 880,460V780A60,60 0 0 1 820,840H140A60,60 0 0 1 80,780V460A60,60 0 0 1 140,400ZM150,470V770H810V470ZM210,510H270V560H210Z M330,510H390V560H330Z M450,510H510V560H450ZM570,510H630V560H570Z M690,510H750V560H690ZM210,590H270V640H210Z M330,590H390V640H330Z M450,590H510V640H450ZM570,590H630V640H570Z M690,590H750V640H690ZM330,680H630V730H330ZM200,130H690V180H200Z M680,70L790,155L680,240ZM270,250H760V300H270Z M280,190L280,360L170,275Z"/>
+            </vector>
+        """.trimIndent())
         mapOf(
             "morphe_toolbar_select_all" to "M3,5h2L5,3c-1.1,0 -2,0.9 -2,2zM3,13h2v-2L3,11v2zM7,21h2v-2L7,19v2zM3,9h2L5,7L3,7v2zM13,3h-2v2h2L13,3zM19,3v2h2c0,-1.1 -0.9,-2 -2,-2zM5,21v-2L3,19c0,1.1 0.9,2 2,2zM3,17h2v-2L3,15v2zM9,3L7,3v2h2L9,3zM11,21h2v-2h-2v2zM19,13h2v-2h-2v2zM19,21c1.1,0 2,-0.9 2,-2h-2v2zM19,9h2L21,7h-2v2zM19,17h2v-2h-2v2zM15,21h2v-2h-2v2zM15,5h2L17,3h-2v2zM7,17h10L17,7L7,7v10zM9,9h6v6L9,15L9,9z",
             "morphe_toolbar_clear_all" to "M15,16h4v2h-4zM15,8h7v2h-7zM15,12h6v2h-6zM3,18c0,1.1 0.9,2 2,2h6c1.1,0 2,-0.9 2,-2L13,8L3,8v10zM14,5h-3l-1,-1L6,4L5,5L2,5v2h12z",
@@ -81,6 +89,14 @@ private val customToolbarResources = resourcePatch {
         document("AndroidManifest.xml").use { doc ->
             val apps = doc.getElementsByTagName("application")
             if (apps.length != 1) throw PatchException("Expected one SwiftKey application")
+            // The Switch keyboard shortcut lists the other keyboards; Android 11+ hides them without this.
+            doc.documentElement.appendChild(doc.createElement("queries").apply {
+                appendChild(doc.createElement("intent").apply {
+                    appendChild(doc.createElement("action").apply {
+                        setAttribute("android:name", "android.view.InputMethod")
+                    })
+                })
+            })
             apps.item(0).appendChild(doc.createElement("activity").apply {
                 setAttribute("android:name", ACTIVITY)
                 setAttribute("android:exported", "false")

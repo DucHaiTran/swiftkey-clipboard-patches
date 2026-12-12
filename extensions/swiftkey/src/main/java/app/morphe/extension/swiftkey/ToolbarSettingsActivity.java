@@ -118,6 +118,7 @@ public final class ToolbarSettingsActivity extends Activity {
         TextView help = text(tr("Use the arrows to reorder. Hidden items, and items without room, stay in More options.", "Dùng mũi tên để sắp xếp. Mục bị ẩn hoặc không đủ chỗ vẫn nằm trong Tùy chọn khác."), 14, false);
         help.setTextColor(mutedColor); body.addView(help);
         rows = column(); body.addView(rows);
+        body.addView(switchTargetRow());
         TextView fixed = text(tr("More options stays available. Keep at least one shortcut selected.", "Tùy chọn khác luôn có sẵn. Giữ ít nhất một lối tắt được chọn."), 13, false);
         fixed.setTextColor(mutedColor); body.addView(fixed);
         scroll.addView(body); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -186,6 +187,56 @@ public final class ToolbarSettingsActivity extends Activity {
         return row;
     }
 
+    /** Which keyboard the Switch keyboard shortcut opens; saved at once. */
+    private LinearLayout switchTargetRow() {
+        LinearLayout row = column();
+        row.setPadding(0, dp(12), 0, dp(8));
+        row.addView(text(tr("Keyboard to switch to", "Bàn phím chuyển sang"), 16, true));
+        TextView current = text("", 15, false);
+        TextView summary = text(tr("The Switch keyboard shortcut opens this keyboard. If it is turned off in system settings, "
+            + "GboardSamsung or the next keyboard that is on opens instead.",
+            "Lối tắt Đổi bàn phím chuyển sang bàn phím này. Nếu nó đang tắt trong cài đặt hệ thống thì chuyển sang "
+            + "GboardSamsung hoặc bàn phím đang bật kế tiếp."), 13, false);
+        summary.setTextColor(mutedColor);
+        Runnable show = () -> {
+            List<String[]> enabled = KeyboardSwitch.choices(this);
+            String wanted = KeyboardSwitch.readTarget(this);
+            String used = KeyboardSwitch.resolveTarget(wanted, enabled);
+            String label = used == null ? tr("No other keyboard is on", "Chưa bật bàn phím nào khác")
+                : KeyboardSwitch.label(used, enabled);
+            current.setText(label + "  ›");
+        };
+        show.run();
+        current.setBackgroundColor(cardColor);
+        current.setPadding(dp(12), dp(14), dp(12), dp(14));
+        current.setOnClickListener(view -> {
+            List<String[]> enabled = KeyboardSwitch.choices(this);
+            if (enabled.isEmpty()) {
+                Toast.makeText(this, tr("No other keyboard is on", "Chưa bật bàn phím nào khác"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String used = KeyboardSwitch.resolveTarget(KeyboardSwitch.readTarget(this), enabled);
+            String[] labels = new String[enabled.size()];
+            int checked = -1;
+            for (int i = 0; i < enabled.size(); i++) {
+                labels[i] = enabled.get(i)[1];
+                if (enabled.get(i)[0].equals(used)) checked = i;
+            }
+            new AlertDialog.Builder(this)
+                .setTitle(tr("Keyboard to switch to", "Bàn phím chuyển sang"))
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    KeyboardSwitch.writeTarget(this, enabled.get(which)[0]);
+                    show.run();
+                    dialog.dismiss();
+                })
+                .setNegativeButton(tr("Cancel", "Hủy"), null)
+                .show();
+        });
+        row.addView(current);
+        row.addView(summary);
+        return row;
+    }
+
     private void move(int position, int offset) {
         int target = position + offset;
         if (target < 0 || target >= selected.size()) return;
@@ -210,6 +261,11 @@ public final class ToolbarSettingsActivity extends Activity {
         add(36, "Editor", "ic_editor_unselected"); add(37, tr("Image creator", "Tạo hình ảnh"), "ic_bing_image_create");
         add(40, tr("Share", "Chia sẻ"), "ic_share"); add(43, tr("Switch language", "Đổi ngôn ngữ"), "ic_home_languages");
         add(44, tr("Media", "Phương tiện"), "ic_sticker_sparkle"); add(45, "Rewards", "reward"); add(47, tr("Search", "Tìm kiếm"), "ic_search");
+        add(ToolbarEditActions.SELECT_ALL, tr("Select all", "Chọn tất cả"), "morphe_toolbar_select_all");
+        add(ToolbarEditActions.CLEAR_ALL, tr("Clear all", "Xóa tất cả"), "morphe_toolbar_clear_all");
+        add(ToolbarEditActions.UNDO, tr("Undo", "Hoàn tác"), "morphe_toolbar_undo");
+        add(ToolbarEditActions.REDO, tr("Redo", "Làm lại"), "morphe_toolbar_redo");
+        add(ToolbarEditActions.SWITCH_KEYBOARD, tr("Switch keyboard", "Đổi bàn phím"), "morphe_toolbar_switch_keyboard");
         try {
             JSONArray saved = new JSONArray(preferences.getString("catalog", "[]"));
             for (int i = 0; i < saved.length(); i++) {

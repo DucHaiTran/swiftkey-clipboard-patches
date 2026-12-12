@@ -13,15 +13,16 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Toolbar shortcuts that edit the text field directly: select all, clear all, undo and redo. SwiftKey's
+ * Toolbar shortcuts that edit the text field directly: select all, clear all, undo and redo; and one that
+ * switches to another keyboard ({@link KeyboardSwitch}). SwiftKey's
  * toolbar items share one interface (xd0.g in 9.13.19.3: getItemId, g caption, d icon, c click, i
  * available); these are proxies of it, added to SwiftKey's item list so they work like its own items, in
  * the toolbar, More options, the drag panel and the toolbar editor.
  */
 public final class ToolbarEditActions {
     private static final String TAG = "MorpheToolbar";
-    static final int SELECT_ALL = 900, CLEAR_ALL = 901, UNDO = 902, REDO = 903;
-    private static final int[] IDS = {SELECT_ALL, CLEAR_ALL, UNDO, REDO};
+    static final int SELECT_ALL = 900, CLEAR_ALL = 901, UNDO = 902, REDO = 903, SWITCH_KEYBOARD = 904;
+    private static final int[] IDS = {SELECT_ALL, CLEAR_ALL, UNDO, REDO, SWITCH_KEYBOARD};
     private static Object[] items;
     private static Class<?> itemType;
 
@@ -121,6 +122,7 @@ public final class ToolbarEditActions {
             case CLEAR_ALL: return Texts.tr(context, "Clear all", "Xóa tất cả");
             case UNDO: return Texts.tr(context, "Undo", "Hoàn tác");
             case REDO: return Texts.tr(context, "Redo", "Làm lại");
+            case SWITCH_KEYBOARD: return Texts.tr(context, "Switch keyboard", "Đổi bàn phím");
             default: return "";
         }
     }
@@ -133,6 +135,7 @@ public final class ToolbarEditActions {
             case SELECT_ALL: name = "morphe_toolbar_select_all"; break;
             case CLEAR_ALL: name = "morphe_toolbar_clear_all"; break;
             case UNDO: name = "morphe_toolbar_undo"; break;
+            case SWITCH_KEYBOARD: name = "morphe_toolbar_switch_keyboard"; break;
             default: name = "morphe_toolbar_redo"; break;
         }
         int icon = context.getResources().getIdentifier(name, "drawable", "com.touchtype.swiftkey");
@@ -143,6 +146,11 @@ public final class ToolbarEditActions {
         InputMethodService service = VoiceTypingHooks.inputService();
         InputConnection connection = service == null ? null : service.getCurrentInputConnection();
         Log.i(TAG, "edit shortcut " + id + (connection == null ? ", no text field" : ""));
+        if (id == SWITCH_KEYBOARD) {
+            VoiceTypingHooks.stopListening("switching keyboard");
+            KeyboardSwitch.switchKeyboard(service);
+            return;
+        }
         if (connection == null) return;
         VoiceTypingHooks.stopListening("edit shortcut");
         try {

@@ -63,7 +63,7 @@ public final class DefaultSettings {
             "pref_compact_mode_enabled", "pref_bing_recommender_history_enabled",
             "translator_recently_used_language_list", "translator_most_recently_selected_languages",
         });
-        KEYS.put(ToolbarHooks.PREFS, new String[]{"enabled", "order"});
+        KEYS.put(ToolbarHooks.PREFS, new String[]{"enabled", "order", KeyboardSwitch.KEY_TARGET});
         KEYS.put(VoiceTypingHooks.PREFS, new String[]{VoiceTypingHooks.KEY_STOP_AFTER_SEND,
             VoiceTypingHooks.KEY_SPOKEN_PUNCTUATION, VoiceTypingHooks.KEY_PUNCTUATION_DELAY,
             VoiceTypingHooks.KEY_TOOLBAR, VoiceTypingHooks.KEY_AUTO_CAPITALIZE, VoiceTypingHooks.KEY_PUNCTUATION_RULES});
