@@ -27,7 +27,8 @@ public final class ToolbarHooks {
     private static int shownCapacity;
     /** The scroll settings each toolbar was laid out with. */
     private static final Map<View, String> layouts = new WeakHashMap<>();
-    static final String KEY_SCROLL = "scroll", KEY_VISIBLE = "visible", KEY_PINNED = "pinned_left";
+    static final String KEY_SCROLL = "scroll", KEY_VISIBLE = "visible", KEY_PINNED = "pinned_left",
+        KEY_PINNED_RIGHT = "pinned_right";
     /** Every item in the order of SwiftKey's drag panel, including the added shortcuts. */
     static final String KEY_PANEL_ORDER = "panel_order";
     private static final int HOLD_DELAY_MS = 400, REPEAT_MS = 90;
@@ -40,7 +41,10 @@ public final class ToolbarHooks {
     /** The chosen shortcuts, with the pinned one first when the toolbar scrolls. */
     private static List<Integer> order(SharedPreferences preferences) {
         List<Integer> order = ToolbarSelection.parse(preferences.getString("order", ""));
-        return scrolls(preferences) ? ToolbarSelection.withPinned(order, preferences.getInt(KEY_PINNED, -1)) : order;
+        if (!scrolls(preferences)) return order;
+        int left = preferences.getInt(KEY_PINNED, -1);
+        int right = preferences.getInt(KEY_PINNED_RIGHT, ToolbarSelection.MORE);
+        return ToolbarSelection.withPinnedEnd(ToolbarSelection.withPinned(order, left), right == left ? -1 : right);
     }
 
     static SharedPreferences prefs(Context context) {
@@ -211,7 +215,8 @@ public final class ToolbarHooks {
 
     private static String layout(SharedPreferences preferences) {
         return preferences.getBoolean("enabled", false) + "," + scrolls(preferences) + ","
-            + preferences.getInt(KEY_VISIBLE, 0) + "," + preferences.getInt(KEY_PINNED, -1);
+            + preferences.getInt(KEY_VISIBLE, 0) + "," + preferences.getInt(KEY_PINNED, -1)
+            + "," + preferences.getInt(KEY_PINNED_RIGHT, ToolbarSelection.MORE);
     }
 
     /** SwiftKey redraws the toolbar only when its items change; forgetting them redraws it now. */
@@ -252,13 +257,18 @@ public final class ToolbarHooks {
             if (icon <= 0) icon = Math.round(48 * toolbar.getResources().getDisplayMetrics().density);
             ToolbarStrip strip = new ToolbarStrip(toolbar.getContext(), padding, icon, preferences.getInt(KEY_VISIBLE, 0));
             int pinned = preferences.getInt(KEY_PINNED, -1);
-            boolean pinnedPlaced = false;
+            int pinnedRight = preferences.getInt(KEY_PINNED_RIGHT, ToolbarSelection.MORE);
+            boolean leftPlaced = false, rightPlaced = false;
+            View more = null;
             for (View view : views) host.removeView(view);
             for (int i = 0; i < count; i++) {
-                if (itemIds[i] == ToolbarSelection.MORE && i == count - 1) strip.pinEnd(views[i]);
-                else if (itemIds[i] == pinned && !pinnedPlaced) { strip.pinStart(views[i]); pinnedPlaced = true; }
+                if (itemIds[i] == pinned && !leftPlaced) { strip.pinStart(views[i]); leftPlaced = true; }
+                else if (itemIds[i] == pinnedRight && !rightPlaced) { strip.pinEnd(views[i]); rightPlaced = true; }
+                // More options closes the scrolling row unless it is pinned.
+                else if (itemIds[i] == ToolbarSelection.MORE) more = views[i];
                 else strip.add(views[i]);
             }
+            if (more != null) strip.add(more);
             host.addView(strip, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         } catch (RuntimeException error) {

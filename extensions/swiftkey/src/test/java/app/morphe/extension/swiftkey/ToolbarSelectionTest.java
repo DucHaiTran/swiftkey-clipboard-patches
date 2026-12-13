@@ -35,6 +35,12 @@ public class ToolbarSelectionTest {
             Arrays.asList(0, 901, 2, 7), Arrays.asList(901, 0, 902)));
         assertEquals(Arrays.asList(0, 1), ToolbarSelection.sortedPositions(Arrays.asList(5, 6), List.of()));
     }
+    @Test public void rightPinnedShortcutIsIncluded() {
+        assertEquals(Arrays.asList(1, 2, 7), ToolbarSelection.withPinnedEnd(Arrays.asList(1, 2), 7));
+        assertEquals(Arrays.asList(1, 2), ToolbarSelection.withPinnedEnd(Arrays.asList(1, 2), 2));
+        assertEquals(Arrays.asList(1, 2), ToolbarSelection.withPinnedEnd(Arrays.asList(1, 2), 16));
+        assertEquals(Arrays.asList(1, 2), ToolbarSelection.withPinnedEnd(Arrays.asList(1, 2), -1));
+    }
     @Test public void pinnedShortcutComesFirst() {
         assertEquals(Arrays.asList(3, 1, 2), ToolbarSelection.withPinned(Arrays.asList(1, 3, 2), 3));
         assertEquals(Arrays.asList(4, 1), ToolbarSelection.withPinned(Arrays.asList(1), 4));

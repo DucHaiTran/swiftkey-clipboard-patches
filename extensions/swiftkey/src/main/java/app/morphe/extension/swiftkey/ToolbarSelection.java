@@ -80,6 +80,14 @@ public final class ToolbarSelection {
         return result;
     }
 
+    /** The chosen shortcuts with the one pinned to the right edge included, last when it was not chosen. */
+    static List<Integer> withPinnedEnd(List<Integer> order, int pinned) {
+        if (pinned < 0 || pinned == MORE || order.contains(pinned)) return order;
+        List<Integer> result = new ArrayList<>(order);
+        result.add(pinned);
+        return result;
+    }
+
     public static <T> ArrayList<T> choose(Map<Integer, T> available, List<Integer> requested, int capacity) {
         ArrayList<T> result = new ArrayList<>();
         int dynamicCapacity = Math.max(1, capacity - (available.containsKey(MORE) ? 1 : 0));

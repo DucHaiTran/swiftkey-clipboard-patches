@@ -31,6 +31,7 @@ public final class ToolbarSettingsActivity extends Activity {
     private boolean scroll;
     private int visible;
     private int pinned;
+    private int pinnedRight;
     private boolean dark;
     private int textColor;
     private int mutedColor;
@@ -65,6 +66,8 @@ public final class ToolbarSettingsActivity extends Activity {
         scroll = state == null ? ToolbarHooks.scrolls(preferences) : state.getBoolean("scroll");
         visible = state == null ? preferences.getInt(ToolbarHooks.KEY_VISIBLE, 0) : state.getInt("visible");
         pinned = state == null ? preferences.getInt(ToolbarHooks.KEY_PINNED, -1) : state.getInt("pinned");
+        pinnedRight = state == null ? preferences.getInt(ToolbarHooks.KEY_PINNED_RIGHT, ToolbarSelection.MORE)
+            : state.getInt("pinnedRight");
         loadCatalog();
         textColor = dark ? Color.rgb(237, 242, 245) : Color.rgb(26, 37, 44);
         mutedColor = dark ? Color.rgb(167, 182, 191) : Color.rgb(88, 106, 116);
@@ -78,6 +81,7 @@ public final class ToolbarSettingsActivity extends Activity {
         state.putBoolean("scroll", scroll);
         state.putInt("visible", visible);
         state.putInt("pinned", pinned);
+        state.putInt("pinnedRight", pinnedRight);
         super.onSaveInstanceState(state);
     }
 
@@ -206,19 +210,21 @@ public final class ToolbarSettingsActivity extends Activity {
         scrolling.setText(tr("Scroll the toolbar sideways", "Cuộn ngang thanh công cụ"));
         scrolling.setTextSize(15); scrolling.setTextColor(textColor); scrolling.setMinHeight(dp(48));
         scrolling.setChecked(scroll);
-        TextView help = text(tr("Every selected shortcut stays on the toolbar; swipe it sideways to see the rest. More options stays at the right edge.",
-            "Mọi lối tắt đã chọn đều nằm trên thanh công cụ, vuốt ngang để xem phần còn lại. Tùy chọn khác luôn ở mép phải."), 13, false);
+        TextView help = text(tr("Every selected shortcut stays on the toolbar; swipe it sideways to see the rest. By default More options stays at the right edge; any shortcut can be pinned to either edge.",
+            "Mọi lối tắt đã chọn đều nằm trên thanh công cụ, vuốt ngang để xem phần còn lại. Mặc định Tùy chọn khác ở mép phải; có thể cố định bất kỳ phím nào ở mép trái hoặc mép phải."), 13, false);
         help.setTextColor(mutedColor);
         TextView fit = choiceRow();
         TextView left = choiceRow();
+        TextView right = choiceRow();
         Runnable show = () -> {
             fit.setText(tr("Shortcuts visible at once: ", "Số phím hiện cùng lúc: ")
                 + (visible > 0 ? String.valueOf(visible) : tr("automatic", "tự động")) + "  ›");
-            Item item = catalog.get(pinned);
-            left.setText(tr("Pinned to the left edge: ", "Cố định ở mép trái: ")
-                + (pinned < 0 ? tr("none", "không") : item != null ? item.label : String.valueOf(pinned)) + "  ›");
-            fit.setEnabled(scroll); left.setEnabled(scroll);
-            fit.setAlpha(scroll ? 1f : 0.5f); left.setAlpha(scroll ? 1f : 0.5f);
+            left.setText(tr("Pinned to the left edge: ", "Cố định ở mép trái: ") + pinLabel(pinned) + "  ›");
+            right.setText(tr("Pinned to the right edge: ", "Cố định ở mép phải: ") + pinLabel(pinnedRight) + "  ›");
+            for (TextView row : new TextView[]{fit, left, right}) {
+                row.setEnabled(scroll);
+                row.setAlpha(scroll ? 1f : 0.5f);
+            }
         };
         scrolling.setOnCheckedChangeListener((button, checked) -> {
             scroll = checked;
@@ -235,24 +241,45 @@ public final class ToolbarSettingsActivity extends Activity {
                     show.run(); dialog.dismiss();
                 }).setNegativeButton(tr("Cancel", "Hủy"), null).show();
         });
-        left.setOnClickListener(view -> {
-            List<Integer> ids = new ArrayList<>();
-            List<String> labels = new ArrayList<>();
-            ids.add(-1); labels.add(tr("None", "Không"));
-            for (Item item : catalog.values()) { ids.add(item.id); labels.add(item.label); }
-            new AlertDialog.Builder(this).setTitle(tr("Pinned to the left edge", "Cố định ở mép trái"))
-                .setSingleChoiceItems(labels.toArray(new String[0]), Math.max(0, ids.indexOf(pinned)), (dialog, which) -> {
-                    pinned = ids.get(which);
-                    if (pinned >= 0) toggle.setChecked(true);
-                    show.run(); dialog.dismiss();
-                }).setNegativeButton(tr("Cancel", "Hủy"), null).show();
-        });
+        left.setOnClickListener(view -> pickPinned(tr("Pinned to the left edge", "Cố định ở mép trái"), pinned, id -> {
+            pinned = id;
+            if (id >= 0 && id == pinnedRight) pinnedRight = -1;
+            show.run();
+        }));
+        right.setOnClickListener(view -> pickPinned(tr("Pinned to the right edge", "Cố định ở mép phải"), pinnedRight, id -> {
+            pinnedRight = id;
+            if (id >= 0 && id == pinned) pinned = -1;
+            show.run();
+        }));
         show.run();
         section.addView(scrolling);
         section.addView(help);
         section.addView(fit);
         section.addView(left);
+        section.addView(right);
         return section;
+    }
+
+    private String pinLabel(int id) {
+        if (id < 0) return tr("none", "không");
+        if (id == ToolbarSelection.MORE) return tr("More options (…)", "Tùy chọn khác (…)");
+        Item item = catalog.get(id);
+        return item != null ? item.label : String.valueOf(id);
+    }
+
+    /** None, More options, or any shortcut; choosing one turns the custom toolbar on. */
+    private void pickPinned(String title, int current, java.util.function.IntConsumer chosen) {
+        List<Integer> ids = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        ids.add(-1); labels.add(tr("None", "Không"));
+        ids.add(ToolbarSelection.MORE); labels.add(pinLabel(ToolbarSelection.MORE));
+        for (Item item : catalog.values()) { ids.add(item.id); labels.add(item.label); }
+        new AlertDialog.Builder(this).setTitle(title)
+            .setSingleChoiceItems(labels.toArray(new String[0]), Math.max(0, ids.indexOf(current)), (dialog, which) -> {
+                chosen.accept(ids.get(which));
+                if (ids.get(which) >= 0) toggle.setChecked(true);
+                dialog.dismiss();
+            }).setNegativeButton(tr("Cancel", "Hủy"), null).show();
     }
 
     private TextView choiceRow() {
@@ -324,7 +351,7 @@ public final class ToolbarSettingsActivity extends Activity {
     private void save() {
         preferences.edit().putString("order", ToolbarSelection.encode(selected)).putBoolean("enabled", enabled)
             .putBoolean(ToolbarHooks.KEY_SCROLL, scroll).putInt(ToolbarHooks.KEY_VISIBLE, visible)
-            .putInt(ToolbarHooks.KEY_PINNED, pinned).apply();
+            .putInt(ToolbarHooks.KEY_PINNED, pinned).putInt(ToolbarHooks.KEY_PINNED_RIGHT, pinnedRight).apply();
         ToolbarHooks.refresh(); Toast.makeText(this, tr("Toolbar saved", "Đã lưu thanh công cụ"), Toast.LENGTH_SHORT).show(); finish();
     }
 
