@@ -317,6 +317,33 @@
         }
       ],
       "options": []
+    },
+    {
+      "name": "Toolbar in text boxes without an input type",
+      "description": "Shows the toolbar, suggestions and voice typing in text boxes that declare no input class but still edit text, such as Shopee's search box, as Gboard does.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.touchtype.swiftkey",
+          "name": "Microsoft SwiftKey",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#00A4EF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "9.13.19.3",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
     }
   ]
 }
