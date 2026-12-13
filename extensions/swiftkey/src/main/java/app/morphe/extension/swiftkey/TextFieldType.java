@@ -23,6 +23,37 @@ public final class TextFieldType {
         info.inputType = fixed;
     }
 
+    /** SwiftKey's caps modes (dc0.m2.e): 1 none, 2 characters, 3 words, 4 sentences. */
+    static final int CAPS_NONE = 1, CAPS_SENTENCES = 4;
+
+    /**
+     * SwiftKey capitalises sentences in any multi-line text box, even when the app does not ask for
+     * it (a terminal sets only TYPE_TEXT_FLAG_MULTI_LINE). Gboard capitalises only when the field sets
+     * a CAP flag or is a message, subject or web text box; do the same.
+     * dc0.m2.M, right after it picks the mode.
+     */
+    public static int capsMode(int mode, EditorInfo info) {
+        if (info == null) return mode;
+        int fixed = capsMode(mode, info.inputType);
+        if (fixed != mode) Log.i("MorpheField", "no capitals asked for in " + info.packageName + ": 0x"
+            + Integer.toHexString(info.inputType));
+        return fixed;
+    }
+
+    static int capsMode(int mode, int inputType) {
+        if (mode != CAPS_SENTENCES) return mode;
+        if ((inputType & InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0) return mode;
+        switch (inputType & InputType.TYPE_MASK_VARIATION) {
+            case InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE:
+            case InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE:
+            case InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT:
+            case InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT:
+                return mode;
+            default:
+                return CAPS_NONE;
+        }
+    }
+
     static int fixedType(int inputType, int imeOptions) {
         if ((inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_NULL) return inputType;
         int flags = inputType & InputType.TYPE_MASK_FLAGS;

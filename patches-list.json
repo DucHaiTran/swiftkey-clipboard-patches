@@ -3,6 +3,33 @@
   "version": "0.5.0",
   "patches": [
     {
+      "name": "Capitalize only where the app asks",
+      "description": "Stops capitalising the first letter in multi-line boxes that do not ask for it, such as terminals, as Gboard does.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.touchtype.swiftkey",
+          "name": "Microsoft SwiftKey",
+          "description": null,
+          "apkFileType": null,
+          "appIconColor": "#00A4EF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "9.13.19.3",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Change package name",
       "description": "Installs next to the official SwiftKey under its own package name and app name. Microsoft account sign-in and cloud sync may not work in the renamed copy.",
       "default": false,
