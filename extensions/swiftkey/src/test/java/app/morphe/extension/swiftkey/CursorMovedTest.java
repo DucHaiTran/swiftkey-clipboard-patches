@@ -4,6 +4,14 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class CursorMovedTest {
+    @org.junit.Test public void repeatedWordsAfterALineBreak() {
+        org.junit.Assert.assertEquals(15, VoiceTypingHooks.repeatedTail("Xin mic bị tắt\nMic bị tắt ", "mic bị tắt"));
+        org.junit.Assert.assertEquals(15, VoiceTypingHooks.repeatedTail("Xin mic bị tắt\nMic bị tắt", "Mic bị tắt"));
+        org.junit.Assert.assertEquals(-1, VoiceTypingHooks.repeatedTail("Xin mic bị tắt\n", "mic bị tắt"));
+        org.junit.Assert.assertEquals(-1, VoiceTypingHooks.repeatedTail("Xin chào\nMic bị tắt ", "mic bị tắt"));
+        org.junit.Assert.assertEquals(-1, VoiceTypingHooks.repeatedTail("Mic bị tắt", "mic bị tắt"));
+    }
+
     private static boolean moved(boolean wasComposing, int oldStart, int oldEnd, int start, int end, int cs, int ce) {
         return VoiceTypingHooks.cursorMovedByUser(wasComposing, oldStart, oldEnd, start, end, cs, ce);
     }

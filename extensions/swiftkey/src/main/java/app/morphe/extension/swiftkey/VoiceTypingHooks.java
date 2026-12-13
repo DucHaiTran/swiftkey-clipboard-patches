@@ -212,7 +212,8 @@ public final class VoiceTypingHooks {
             boolean wasComposing = composing();
             trackSelection(newSelStart, newSelEnd, candidatesStart, candidatesEnd);
             if (session != null && listening && !applying
-                    && android.os.SystemClock.uptimeMillis() - editedAt > 800 && cursorMovedByUser(wasComposing, oldSelStart, oldSelEnd,
+                    && android.os.SystemClock.uptimeMillis() - editedAt > 800
+                    && android.os.SystemClock.uptimeMillis() - rewrittenAt > 800 && cursorMovedByUser(wasComposing, oldSelStart, oldSelEnd,
                     newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
                 tappedAt = android.os.SystemClock.uptimeMillis();
                 tappedStart = newSelStart;
@@ -408,6 +409,17 @@ public final class VoiceTypingHooks {
     private static boolean applying;
     /** When this code last changed the text; the selection updates it causes come a little later. */
     private static long editedAt;
+    /**
+     * When voice typing last changed words it had already written ("ram phẩy" became "ram,"): where the
+     * editor does not compose, SwiftKey rewrites them in the field and the cursor moves back.
+     */
+    private static long rewrittenAt;
+    /**
+     * Words a spoken line break ended, and until when SwiftKey may write them a second time after it: where
+     * the editor does not compose, SwiftKey commits them again once the line break is in.
+     */
+    private static String repeatGuard;
+    private static long repeatGuardUntil;
 
     private static boolean composing() {
         return candStart >= 0 && candEnd > candStart;
@@ -448,7 +460,10 @@ public final class VoiceTypingHooks {
      * is true when SwiftKey commits it.
      */
     static void voiceOutput(String raw, String text, List<String> deletes, boolean finished) {
-        lastOutput = text == null ? "" : text;
+        String next = text == null ? "" : text;
+        if (!lastOutput.isEmpty() && !next.startsWith(lastOutput)) rewrittenAt = android.os.SystemClock.uptimeMillis();
+        if (!next.equals(lastOutput)) repeatGuard = null;
+        lastOutput = next;
         for (String key : deletes) {
             if (!deletesDone.contains(key)) deletesPending.add(key);
         }
@@ -469,6 +484,7 @@ public final class VoiceTypingHooks {
         candStart = candidatesStart;
         candEnd = candidatesEnd;
         if (applying || composing()) return;
+        dropRepeatedWords();
         if (finishedOutput != null || !deletesPending.isEmpty()) reconcile();
         if (lineBreak) post(VoiceTypingHooks::trimSpaceAfterLineBreak);
     }
@@ -530,7 +546,13 @@ public final class VoiceTypingHooks {
             if (core.isEmpty() && out.indexOf('\n') >= 0) written = "\n";
             String wanted = kept + written + (written.endsWith("\n") ? "" : trailing);
             if (wanted.equals(text)) return;
-            if (written.endsWith("\n")) lineBreak = true;
+            if (written.endsWith("\n")) {
+                lineBreak = true;
+                if (!words.trim().isEmpty()) {
+                    repeatGuard = words.trim();
+                    repeatGuardUntil = android.os.SystemClock.uptimeMillis() + 4000;
+                }
+            }
             replaceEnd(connection, text, wanted);
             debug("committed text fixed: " + quote(text) + " -> " + quote(wanted)
                 + (deletes > 0 ? ", " + deletes + " word(s) deleted" : ""));
@@ -554,6 +576,44 @@ public final class VoiceTypingHooks {
         } catch (RuntimeException error) {
             return false;
         }
+    }
+
+    /** SwiftKey wrote the words before a spoken line break again after it: drop the copy. */
+    private static void dropRepeatedWords() {
+        String words = repeatGuard;
+        if (words == null) return;
+        if (android.os.SystemClock.uptimeMillis() > repeatGuardUntil) {
+            repeatGuard = null;
+            return;
+        }
+        if (selStart != selEnd || fieldComposing()) return;
+        try {
+            InputConnection connection = service == null ? null : service.getCurrentInputConnection();
+            if (connection == null) return;
+            CharSequence read = connection.getTextBeforeCursor(1024, 0);
+            if (read == null) return;
+            String text = read.toString();
+            int cut = repeatedTail(text, words);
+            if (cut < 0) return;
+            repeatGuard = null;
+            replaceEnd(connection, text, text.substring(0, cut));
+            debug("dropped words written again after a line break: " + quote(text.substring(cut)));
+        } catch (RuntimeException error) {
+            debug("dropping repeated words failed " + error);
+        }
+    }
+
+    /** Where the copy of words after the last line break starts, or -1 when the text does not end with one. */
+    static int repeatedTail(String text, String words) {
+        String body = VoiceMarks.trimEnd(text);
+        int newline = body.lastIndexOf('\n');
+        if (newline < 0) return -1;
+        String after = body.substring(newline + 1).trim();
+        String before = VoiceMarks.trimEnd(body.substring(0, newline));
+        if (after.isEmpty() || !after.equalsIgnoreCase(words.trim())) return -1;
+        if (!before.regionMatches(true, Math.max(0, before.length() - words.trim().length()), words.trim(), 0,
+            words.trim().length())) return -1;
+        return newline + 1;
     }
 
     /** Voice typing may still put a space at the start of a spoken new line; drop it. */

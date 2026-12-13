@@ -63,6 +63,12 @@ final class PunctuationGate implements RecognitionListener {
 
     private void receive(int kind, Bundle results) {
         String text = text(results);
+        if (kind != PARTIAL || text.isEmpty() || results.getBoolean(FINAL) || committedWords != null || closed) {
+            VoiceTypingHooks.debug("in " + (kind == PARTIAL ? "partial" : kind == SEGMENT ? "segment" : "results")
+                + (results.getBoolean(FINAL) ? " final" : "") + (closed ? " closed" : "")
+                + (committedWords != null ? " committed=" + VoiceTypingHooks.quote(committedWords) : "")
+                + " text=" + VoiceTypingHooks.quote(text));
+        }
         if (closed) {
             pass(kind, results);
             return;
