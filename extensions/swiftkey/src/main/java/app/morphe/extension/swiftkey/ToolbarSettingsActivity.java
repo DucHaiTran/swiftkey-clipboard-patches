@@ -7,8 +7,14 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.content.Context;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ImageView;
@@ -38,6 +44,7 @@ public final class ToolbarSettingsActivity extends Activity {
     private int cardColor;
     private LinearLayout rows;
     private TextView count;
+    private EditText preview;
     private Switch toggle;
     private SharedPreferences preferences;
 
@@ -58,6 +65,9 @@ public final class ToolbarSettingsActivity extends Activity {
             == Configuration.UI_MODE_NIGHT_YES;
         setTheme(dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(state);
+        // The preview field and the buttons stay above the keyboard.
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         preferences = ToolbarHooks.prefs(this);
         selected = ToolbarSelection.parse(state == null ? preferences.getString("order", "2,4,0")
             : state.getString("order", "2,4,0"));
@@ -128,7 +138,7 @@ public final class ToolbarSettingsActivity extends Activity {
         toggle.setOnCheckedChangeListener((button, checked) -> enabled = checked);
         body.addView(toggle);
         count = text("", 14, true); body.addView(count);
-        TextView help = text(tr("Use the arrows to reorder. Hidden items, and items without room, stay in More options.", "Dùng mũi tên để sắp xếp. Mục bị ẩn hoặc không đủ chỗ vẫn nằm trong Tùy chọn khác."), 14, false);
+        TextView help = text(tr("Hold and drag a shortcut, or use the arrows, to reorder. Hidden items, and items without room, stay in More options.", "Giữ và kéo một lối tắt, hoặc dùng mũi tên, để sắp xếp. Mục bị ẩn hoặc không đủ chỗ vẫn nằm trong Tùy chọn khác."), 14, false);
         help.setTextColor(mutedColor); body.addView(help);
         rows = column(); body.addView(rows);
         body.addView(scrollRows());
@@ -137,7 +147,15 @@ public final class ToolbarSettingsActivity extends Activity {
         fixed.setTextColor(mutedColor); body.addView(fixed);
         scroll.addView(body); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout footer = column();
-        footer.addView(button(tr("Save changes", "Lưu thay đổi"), view -> save()));
+        preview = new EditText(this);
+        preview.setHint(tr("Type here to try the keyboard", "Gõ thử ở đây để xem bàn phím"));
+        preview.setTextColor(textColor); preview.setHintTextColor(mutedColor);
+        preview.setVisibility(View.GONE);
+        footer.addView(preview, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout actions = new LinearLayout(this);
+        actions.addView(button(tr("Save changes", "Lưu thay đổi"), view -> save()), new LinearLayout.LayoutParams(0, -2, 1));
+        actions.addView(button(tr("Preview keyboard", "Xem trước bàn phím"), view -> preview()), new LinearLayout.LayoutParams(0, -2, 1));
+        footer.addView(actions);
         footer.addView(button(tr("Restore SwiftKey default", "Khôi phục mặc định của SwiftKey"), view -> new AlertDialog.Builder(this)
             .setTitle(tr("Restore toolbar?", "Khôi phục thanh công cụ?"))
             .setMessage(tr("SwiftKey takes back control of the toolbar shortcuts and their order.", "SwiftKey sẽ tự quản lý lại các lối tắt và thứ tự của thanh công cụ."))
@@ -178,6 +196,12 @@ public final class ToolbarSettingsActivity extends Activity {
         TextView label = text(item.label, 15, false); label.setPadding(dp(10), dp(8), dp(4), dp(8));
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
         label.setOnClickListener(view -> check.performClick());
+        if (position >= 0) {
+            dragOnHold(row, row);
+            dragOnHold(label, row);
+            dragOnHold(icon, row);
+            row.setClickable(true);
+        }
         check.setOnCheckedChangeListener((button, checked) -> {
             if (checked) { if (!selected.contains(item.id)) selected.add(item.id); }
             else {
@@ -348,10 +372,94 @@ public final class ToolbarSettingsActivity extends Activity {
         Integer id = selected.remove(position); selected.add(target, id);
         toggle.setChecked(true); renderRows();
     }
-    private void save() {
+    /** Saves the choices and opens the keyboard on a field here, so the toolbar shows them at once. */
+    private void preview() {
+        persist();
+        ToolbarHooks.refresh();
+        preview.setVisibility(View.VISIBLE);
+        preview.requestFocus();
+        preview.post(() -> {
+            InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (manager != null) manager.showSoftInput(preview, InputMethodManager.SHOW_IMPLICIT);
+        });
+        Toast.makeText(this, tr("Saved; the keyboard shows the toolbar", "Đã lưu, bàn phím đang hiện thanh công cụ"), Toast.LENGTH_SHORT).show();
+    }
+
+    private void persist() {
         preferences.edit().putString("order", ToolbarSelection.encode(selected)).putBoolean("enabled", enabled)
             .putBoolean(ToolbarHooks.KEY_SCROLL, scroll).putInt(ToolbarHooks.KEY_VISIBLE, visible)
-            .putInt(ToolbarHooks.KEY_PINNED, pinned).putInt(ToolbarHooks.KEY_PINNED_RIGHT, pinnedRight).apply();
+            .putInt(ToolbarHooks.KEY_PINNED, pinned).putInt(ToolbarHooks.KEY_PINNED_RIGHT, pinnedRight).commit();
+    }
+
+    /**
+     * Hold a shortcut on the toolbar list, then drag it up or down. The neighbours move around the held
+     * row, which never leaves its parent, so its touch stream is never cancelled.
+     */
+    private void dragOnHold(View handle, LinearLayout row) {
+        final float[] start = new float[1];
+        final boolean[] dragging = new boolean[1];
+        final Runnable begin = () -> {
+            dragging[0] = true;
+            row.setElevation(dp(8));
+            row.setAlpha(0.85f);
+            row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            if (row.getParent() != null) row.getParent().requestDisallowInterceptTouchEvent(true);
+        };
+        handle.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    start[0] = event.getRawY();
+                    dragging[0] = false;
+                    row.postDelayed(begin, ViewConfiguration.getLongPressTimeout());
+                    return false;
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = event.getRawY() - start[0];
+                    if (!dragging[0]) {
+                        if (Math.abs(dy) > ViewConfiguration.get(this).getScaledTouchSlop()) row.removeCallbacks(begin);
+                        return false;
+                    }
+                    row.getParent().requestDisallowInterceptTouchEvent(true);
+                    int index = rows.indexOfChild(row);
+                    int position = index - 1;
+                    if (dy > 0 && position + 1 < selected.size()) {
+                        View below = rows.getChildAt(index + 1);
+                        if (dy > below.getHeight() / 2f) {
+                            rows.removeView(below);
+                            rows.addView(below, index);
+                            selected.add(position, selected.remove(position + 1));
+                            start[0] += below.getHeight() + dp(6);
+                            dy = event.getRawY() - start[0];
+                        }
+                    } else if (dy < 0 && position > 0) {
+                        View above = rows.getChildAt(index - 1);
+                        if (-dy > above.getHeight() / 2f) {
+                            rows.removeView(above);
+                            rows.addView(above, index);
+                            selected.add(position, selected.remove(position - 1));
+                            start[0] -= above.getHeight() + dp(6);
+                            dy = event.getRawY() - start[0];
+                        }
+                    }
+                    row.setTranslationY(dy);
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    row.removeCallbacks(begin);
+                    if (!dragging[0]) return false;
+                    dragging[0] = false;
+                    row.setTranslationY(0); row.setElevation(0); row.setAlpha(1f);
+                    toggle.setChecked(true);
+                    rows.post(this::renderRows);
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    private void save() {
+        persist();
         ToolbarHooks.refresh(); Toast.makeText(this, tr("Toolbar saved", "Đã lưu thanh công cụ"), Toast.LENGTH_SHORT).show(); finish();
     }
 
