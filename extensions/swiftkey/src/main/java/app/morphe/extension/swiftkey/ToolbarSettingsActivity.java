@@ -28,6 +28,9 @@ public final class ToolbarSettingsActivity extends Activity {
     private final LinkedHashMap<Integer, Item> catalog = new LinkedHashMap<>();
     private List<Integer> selected;
     private boolean enabled;
+    private boolean scroll;
+    private int visible;
+    private int pinned;
     private boolean dark;
     private int textColor;
     private int mutedColor;
@@ -59,6 +62,9 @@ public final class ToolbarSettingsActivity extends Activity {
             : state.getString("order", "2,4,0"));
         if (selected.isEmpty()) selected.add(0);
         enabled = state == null ? preferences.getBoolean("enabled", false) : state.getBoolean("enabled");
+        scroll = state == null ? ToolbarHooks.scrolls(preferences) : state.getBoolean("scroll");
+        visible = state == null ? preferences.getInt(ToolbarHooks.KEY_VISIBLE, 0) : state.getInt("visible");
+        pinned = state == null ? preferences.getInt(ToolbarHooks.KEY_PINNED, -1) : state.getInt("pinned");
         loadCatalog();
         textColor = dark ? Color.rgb(237, 242, 245) : Color.rgb(26, 37, 44);
         mutedColor = dark ? Color.rgb(167, 182, 191) : Color.rgb(88, 106, 116);
@@ -69,6 +75,9 @@ public final class ToolbarSettingsActivity extends Activity {
     @Override public void onSaveInstanceState(Bundle state) {
         state.putString("order", ToolbarSelection.encode(selected));
         state.putBoolean("enabled", enabled);
+        state.putBoolean("scroll", scroll);
+        state.putInt("visible", visible);
+        state.putInt("pinned", pinned);
         super.onSaveInstanceState(state);
     }
 
@@ -118,6 +127,7 @@ public final class ToolbarSettingsActivity extends Activity {
         TextView help = text(tr("Use the arrows to reorder. Hidden items, and items without room, stay in More options.", "Dùng mũi tên để sắp xếp. Mục bị ẩn hoặc không đủ chỗ vẫn nằm trong Tùy chọn khác."), 14, false);
         help.setTextColor(mutedColor); body.addView(help);
         rows = column(); body.addView(rows);
+        body.addView(scrollRows());
         body.addView(switchTargetRow());
         TextView fixed = text(tr("More options stays available. Keep at least one shortcut selected.", "Tùy chọn khác luôn có sẵn. Giữ ít nhất một lối tắt được chọn."), 13, false);
         fixed.setTextColor(mutedColor); body.addView(fixed);
@@ -187,6 +197,74 @@ public final class ToolbarSettingsActivity extends Activity {
         return row;
     }
 
+    /** Scrolling toolbar: on or off, how many items fit at once, and the item pinned to the left edge. */
+    private LinearLayout scrollRows() {
+        LinearLayout section = column();
+        section.setPadding(0, dp(12), 0, 0);
+        section.addView(text(tr("Scrolling", "Cuộn ngang"), 16, true));
+        Switch scrolling = new Switch(this);
+        scrolling.setText(tr("Scroll the toolbar sideways", "Cuộn ngang thanh công cụ"));
+        scrolling.setTextSize(15); scrolling.setTextColor(textColor); scrolling.setMinHeight(dp(48));
+        scrolling.setChecked(scroll);
+        TextView help = text(tr("Every selected shortcut stays on the toolbar; swipe it sideways to see the rest. More options stays at the right edge.",
+            "Mọi lối tắt đã chọn đều nằm trên thanh công cụ, vuốt ngang để xem phần còn lại. Tùy chọn khác luôn ở mép phải."), 13, false);
+        help.setTextColor(mutedColor);
+        TextView fit = choiceRow();
+        TextView left = choiceRow();
+        Runnable show = () -> {
+            fit.setText(tr("Shortcuts visible at once: ", "Số phím hiện cùng lúc: ")
+                + (visible > 0 ? String.valueOf(visible) : tr("automatic", "tự động")) + "  ›");
+            Item item = catalog.get(pinned);
+            left.setText(tr("Pinned to the left edge: ", "Cố định ở mép trái: ")
+                + (pinned < 0 ? tr("none", "không") : item != null ? item.label : String.valueOf(pinned)) + "  ›");
+            fit.setEnabled(scroll); left.setEnabled(scroll);
+            fit.setAlpha(scroll ? 1f : 0.5f); left.setAlpha(scroll ? 1f : 0.5f);
+        };
+        scrolling.setOnCheckedChangeListener((button, checked) -> {
+            scroll = checked;
+            if (checked) toggle.setChecked(true);
+            show.run();
+        });
+        fit.setOnClickListener(view -> {
+            String[] labels = new String[10];
+            labels[0] = tr("Automatic", "Tự động");
+            for (int i = 1; i < labels.length; i++) labels[i] = String.valueOf(i + 2);
+            new AlertDialog.Builder(this).setTitle(tr("Shortcuts visible at once", "Số phím hiện cùng lúc"))
+                .setSingleChoiceItems(labels, visible > 0 ? Math.max(0, Math.min(9, visible - 2)) : 0, (dialog, which) -> {
+                    visible = which == 0 ? 0 : which + 2;
+                    show.run(); dialog.dismiss();
+                }).setNegativeButton(tr("Cancel", "Hủy"), null).show();
+        });
+        left.setOnClickListener(view -> {
+            List<Integer> ids = new ArrayList<>();
+            List<String> labels = new ArrayList<>();
+            ids.add(-1); labels.add(tr("None", "Không"));
+            for (Item item : catalog.values()) { ids.add(item.id); labels.add(item.label); }
+            new AlertDialog.Builder(this).setTitle(tr("Pinned to the left edge", "Cố định ở mép trái"))
+                .setSingleChoiceItems(labels.toArray(new String[0]), Math.max(0, ids.indexOf(pinned)), (dialog, which) -> {
+                    pinned = ids.get(which);
+                    if (pinned >= 0) toggle.setChecked(true);
+                    show.run(); dialog.dismiss();
+                }).setNegativeButton(tr("Cancel", "Hủy"), null).show();
+        });
+        show.run();
+        section.addView(scrolling);
+        section.addView(help);
+        section.addView(fit);
+        section.addView(left);
+        return section;
+    }
+
+    private TextView choiceRow() {
+        TextView row = text("", 15, false);
+        row.setBackgroundColor(cardColor);
+        row.setPadding(dp(12), dp(14), dp(12), dp(14));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(6);
+        row.setLayoutParams(params);
+        return row;
+    }
+
     /** Which keyboard the Switch keyboard shortcut opens; saved at once. */
     private LinearLayout switchTargetRow() {
         LinearLayout row = column();
@@ -244,7 +322,9 @@ public final class ToolbarSettingsActivity extends Activity {
         toggle.setChecked(true); renderRows();
     }
     private void save() {
-        preferences.edit().putString("order", ToolbarSelection.encode(selected)).putBoolean("enabled", enabled).apply();
+        preferences.edit().putString("order", ToolbarSelection.encode(selected)).putBoolean("enabled", enabled)
+            .putBoolean(ToolbarHooks.KEY_SCROLL, scroll).putInt(ToolbarHooks.KEY_VISIBLE, visible)
+            .putInt(ToolbarHooks.KEY_PINNED, pinned).apply();
         ToolbarHooks.refresh(); Toast.makeText(this, tr("Toolbar saved", "Đã lưu thanh công cụ"), Toast.LENGTH_SHORT).show(); finish();
     }
 
@@ -266,6 +346,7 @@ public final class ToolbarSettingsActivity extends Activity {
         add(ToolbarEditActions.UNDO, tr("Undo", "Hoàn tác"), "morphe_toolbar_undo");
         add(ToolbarEditActions.REDO, tr("Redo", "Làm lại"), "morphe_toolbar_redo");
         add(ToolbarEditActions.SWITCH_KEYBOARD, tr("Switch keyboard", "Đổi bàn phím"), "morphe_toolbar_switch_keyboard");
+        add(ToolbarEditActions.DELETE_WORD, tr("Delete word", "Xóa từ"), "morphe_toolbar_delete_word");
         try {
             JSONArray saved = new JSONArray(preferences.getString("catalog", "[]"));
             for (int i = 0; i < saved.length(); i++) {

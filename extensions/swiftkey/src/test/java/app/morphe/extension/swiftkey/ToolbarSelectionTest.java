@@ -30,6 +30,16 @@ public class ToolbarSelectionTest {
         LinkedHashMap<Integer, String> items = available(); items.remove(0);
         assertEquals(Arrays.asList("GIF", "More"), ToolbarSelection.choose(items, List.of(), 1));
     }
+    @Test public void savedPanelOrderPlacesAddedShortcuts() {
+        assertEquals(Arrays.asList(1, 0, 2, 3), ToolbarSelection.sortedPositions(
+            Arrays.asList(0, 901, 2, 7), Arrays.asList(901, 0, 902)));
+        assertEquals(Arrays.asList(0, 1), ToolbarSelection.sortedPositions(Arrays.asList(5, 6), List.of()));
+    }
+    @Test public void pinnedShortcutComesFirst() {
+        assertEquals(Arrays.asList(3, 1, 2), ToolbarSelection.withPinned(Arrays.asList(1, 3, 2), 3));
+        assertEquals(Arrays.asList(4, 1), ToolbarSelection.withPinned(Arrays.asList(1), 4));
+        assertEquals(Arrays.asList(1, 2), ToolbarSelection.withPinned(Arrays.asList(1, 2), -1));
+    }
     @Test public void draggingKeepsTheNumberOfShortcuts() {
         List<Integer> chosen = Arrays.asList(1, 2, 3);
         assertEquals(Arrays.asList(2, 1, 3), ToolbarSelection.afterDrag(chosen, Arrays.asList(2, 1, 3, 4, 5), 6));

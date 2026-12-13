@@ -59,6 +59,27 @@ public final class ToolbarSelection {
         return result;
     }
 
+    /**
+     * Positions of the items in the order last saved by SwiftKey's drag panel, which SwiftKey itself
+     * forgets for the added shortcuts. Items the saved order does not know keep their order, after it.
+     */
+    static List<Integer> sortedPositions(List<Integer> ids, List<Integer> saved) {
+        List<Integer> known = new ArrayList<>(), unknown = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i++) (saved.contains(ids.get(i)) ? known : unknown).add(i);
+        known.sort((a, b) -> Integer.compare(saved.indexOf(ids.get(a)), saved.indexOf(ids.get(b))));
+        known.addAll(unknown);
+        return known;
+    }
+
+    /** The chosen shortcuts with the one pinned to the left edge first. */
+    static List<Integer> withPinned(List<Integer> order, int pinned) {
+        if (pinned < 0 || pinned == MORE) return order;
+        List<Integer> result = new ArrayList<>();
+        result.add(pinned);
+        for (int id : order) if (id != pinned) result.add(id);
+        return result;
+    }
+
     public static <T> ArrayList<T> choose(Map<Integer, T> available, List<Integer> requested, int capacity) {
         ArrayList<T> result = new ArrayList<>();
         int dynamicCapacity = Math.max(1, capacity - (available.containsKey(MORE) ? 1 : 0));

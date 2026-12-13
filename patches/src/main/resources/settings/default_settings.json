@@ -37,15 +37,17 @@
     "pref_undo_autocorrect_on_backspace": false,
     "pref_vibrate_on_key": false,
     "pref_vibration_slider_key": 10,
-    "pref_voice_enabled": true,
+    "pref_voice_enabled": false,
     "pref_whisper_voice_typing_enabled": true,
     "translator_most_recently_selected_languages": "{\"writeOnlineSourceLanguage\":\"vi\",\"writeOnlineDestinationLanguage\":\"en\"}",
     "translator_recently_used_language_list": "[\"vi\",\"en\"]",
     "vi_VN_layout": "qwerty (vietnamese)"
   },
-  "morphe_voice_typing": {},
+  "morphe_voice_typing": {
+    "punctuation_delay_ms": 1000
+  },
   "swiftkey_clean_toolbar": {
     "enabled": true,
-    "order": "44,2,10,47,20,0,25"
+    "order": "0,902,903,10,900,904,25,22"
   }
 }

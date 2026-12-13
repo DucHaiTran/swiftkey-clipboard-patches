@@ -17,6 +17,8 @@ import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import hooman.morphe.patches.swiftkey.swiftKeyCompatibility
 import org.w3c.dom.Element
 
@@ -65,6 +67,16 @@ private val customToolbarResources = resourcePatch {
                 android:width="24dp" android:height="24dp"
                 android:viewportWidth="960" android:viewportHeight="960">
                 <path android:fillColor="#ffffffff" android:pathData="M140,400H820A60,60 0 0 1 880,460V780A60,60 0 0 1 820,840H140A60,60 0 0 1 80,780V460A60,60 0 0 1 140,400ZM150,470V770H810V470ZM210,510H270V560H210Z M330,510H390V560H330Z M450,510H510V560H450ZM570,510H630V560H570Z M690,510H750V560H690ZM210,590H270V640H210Z M330,590H390V640H330Z M450,590H510V640H450ZM570,590H630V640H570Z M690,590H750V640H690ZM330,680H630V730H330ZM200,130H690V180H200Z M680,70L790,155L680,240ZM270,250H760V300H270Z M280,190L280,360L170,275Z"/>
+            </vector>
+        """.trimIndent())
+        // Delete word: Gboard's backspace outline with a bar inside, on Material's 960 grid (y from -960).
+        get("res/drawable/morphe_toolbar_delete_word.xml").writeText("""
+            <vector xmlns:android="http://schemas.android.com/apk/res/android"
+                android:width="24dp" android:height="24dp"
+                android:viewportWidth="960" android:viewportHeight="960">
+                <group android:translateY="960">
+                    <path android:fillColor="#ffffffff" android:pathData="M360,-160q-19,0 -36,-8.5T296,-192L80,-480l216,-288q11,-15 28,-23.5t36,-8.5h440q33,0 56.5,23.5T880,-720v480q0,33 -23.5,56.5T800,-160H360ZM180,-480l180,240h440v-480H360L180,-480ZM400,-440v-80h320v80H400Z"/>
+                </group>
             </vector>
         """.trimIndent())
         mapOf(
@@ -271,6 +283,21 @@ val customToolbarPatch = bytecodePatch(
             invoke-static/range {v$scratch .. v${scratch + 1}}, $BRIDGE->transform(Ljava/lang/Object;Landroid/view/View;)Ljava/lang/Object;
             move-result-object v$register
             check-cast v$register, $state
+        """)
+
+        // Once drawn: held shortcuts repeat, and the items may move into a scrolling row.
+        val renderedField = classDefBy(TOOLBAR).fields.singleOrNull { it.type == "Ljava/util/List;" }
+            ?: throw PatchException("SwiftKey toolbar item list field was not unique")
+        val drawn = render.instructions.withIndex().filter { (_, instruction) ->
+            instruction.opcode == Opcode.IPUT_OBJECT &&
+                ((instruction as ReferenceInstruction).reference as? FieldReference)
+                    ?.let { it.definingClass == TOOLBAR && it.name == renderedField.name } == true
+        }.singleOrNull() ?: throw PatchException("SwiftKey toolbar render end changed")
+        val stored = drawn.value as TwoRegisterInstruction
+        render.addInstructions(drawn.index + 1, """
+            move-object/from16 v$scratch, v${stored.registerB}
+            move-object/from16 v${scratch + 1}, v${stored.registerA}
+            invoke-static/range {v$scratch .. v${scratch + 1}}, $HOOKS->afterRender(Landroid/view/View;Ljava/util/List;)V
         """)
     }
 }

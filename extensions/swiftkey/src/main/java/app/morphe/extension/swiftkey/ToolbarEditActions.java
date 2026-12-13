@@ -21,8 +21,13 @@ import java.util.List;
  */
 public final class ToolbarEditActions {
     private static final String TAG = "MorpheToolbar";
-    static final int SELECT_ALL = 900, CLEAR_ALL = 901, UNDO = 902, REDO = 903, SWITCH_KEYBOARD = 904;
-    private static final int[] IDS = {SELECT_ALL, CLEAR_ALL, UNDO, REDO, SWITCH_KEYBOARD};
+    static final int SELECT_ALL = 900, CLEAR_ALL = 901, UNDO = 902, REDO = 903, SWITCH_KEYBOARD = 904, DELETE_WORD = 905;
+    private static final int[] IDS = {SELECT_ALL, CLEAR_ALL, UNDO, REDO, SWITCH_KEYBOARD, DELETE_WORD};
+
+    /** Shortcuts that repeat while held in the toolbar. */
+    static boolean repeats(int id) {
+        return id == DELETE_WORD || id == UNDO || id == REDO;
+    }
     private static Object[] items;
     private static Class<?> itemType;
 
@@ -123,6 +128,7 @@ public final class ToolbarEditActions {
             case UNDO: return Texts.tr(context, "Undo", "Hoàn tác");
             case REDO: return Texts.tr(context, "Redo", "Làm lại");
             case SWITCH_KEYBOARD: return Texts.tr(context, "Switch keyboard", "Đổi bàn phím");
+            case DELETE_WORD: return Texts.tr(context, "Delete word", "Xóa từ");
             default: return "";
         }
     }
@@ -136,13 +142,14 @@ public final class ToolbarEditActions {
             case CLEAR_ALL: name = "morphe_toolbar_clear_all"; break;
             case UNDO: name = "morphe_toolbar_undo"; break;
             case SWITCH_KEYBOARD: name = "morphe_toolbar_switch_keyboard"; break;
+            case DELETE_WORD: name = "morphe_toolbar_delete_word"; break;
             default: name = "morphe_toolbar_redo"; break;
         }
         int icon = context.getResources().getIdentifier(name, "drawable", "com.touchtype.swiftkey");
         return icon != 0 ? icon : context.getResources().getIdentifier(name, "drawable", context.getPackageName());
     }
 
-    private static void perform(int id) {
+    static void perform(int id) {
         InputMethodService service = VoiceTypingHooks.inputService();
         InputConnection connection = service == null ? null : service.getCurrentInputConnection();
         Log.i(TAG, "edit shortcut " + id + (connection == null ? ", no text field" : ""));
@@ -162,6 +169,9 @@ public final class ToolbarEditActions {
                 case CLEAR_ALL:
                     clearAll(connection);
                     break;
+                case DELETE_WORD:
+                    deleteWord(connection);
+                    break;
                 case UNDO:
                     connection.finishComposingText();
                     sendChord(connection, KeyEvent.KEYCODE_Z, false);
@@ -176,6 +186,42 @@ public final class ToolbarEditActions {
         } catch (RuntimeException error) {
             Log.w(TAG, "Could not run the edit shortcut", error);
         }
+    }
+
+    /** Deletes the selection, or the word (or run of symbols) before the cursor with the spaces after it. */
+    static boolean deleteWord(InputConnection connection) {
+        connection.beginBatchEdit();
+        try {
+            connection.finishComposingText();
+            CharSequence selected = connection.getSelectedText(0);
+            if (selected != null && selected.length() > 0) return connection.commitText("", 1);
+            int count = wordDeleteLength(connection.getTextBeforeCursor(256, 0));
+            return count > 0 && connection.deleteSurroundingText(count, 0);
+        } finally {
+            connection.endBatchEdit();
+        }
+    }
+
+    static int wordDeleteLength(CharSequence before) {
+        if (before == null) return 0;
+        int end = before.length();
+        int index = end;
+        while (index > 0 && Character.isWhitespace(before.charAt(index - 1))) index--;
+        if (index == 0) return end;
+        boolean word = isWordCodePoint(Character.codePointBefore(before, index));
+        while (index > 0) {
+            int cp = Character.codePointBefore(before, index);
+            if (Character.isWhitespace(cp) || isWordCodePoint(cp) != word) break;
+            index -= Character.charCount(cp);
+        }
+        return end - index;
+    }
+
+    private static boolean isWordCodePoint(int cp) {
+        if (Character.isLetterOrDigit(cp) || cp == '_') return true;
+        int type = Character.getType(cp);
+        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+            || type == Character.ENCLOSING_MARK;
     }
 
     static boolean clearAll(InputConnection connection) {
