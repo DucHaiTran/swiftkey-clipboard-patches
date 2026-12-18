@@ -485,6 +485,10 @@ public final class ToolbarSettingsActivity extends Activity {
         add(ToolbarEditActions.COPY, tr("Copy", "Sao chép"), "morphe_toolbar_copy");
         add(ToolbarEditActions.CUT, tr("Cut", "Cắt"), "morphe_toolbar_cut");
         add(ToolbarEditActions.PASTE, tr("Paste", "Dán"), "morphe_toolbar_paste");
+        add(ToolbarEditActions.WORD_LEFT, tr("Previous word", "Lùi 1 từ"), "morphe_toolbar_word_left");
+        add(ToolbarEditActions.CHAR_LEFT, tr("Cursor left", "Lùi 1 ký tự"), "morphe_toolbar_char_left");
+        add(ToolbarEditActions.CHAR_RIGHT, tr("Cursor right", "Tiến 1 ký tự"), "morphe_toolbar_char_right");
+        add(ToolbarEditActions.WORD_RIGHT, tr("Next word", "Tiến 1 từ"), "morphe_toolbar_word_right");
         try {
             JSONArray saved = new JSONArray(preferences.getString("catalog", "[]"));
             for (int i = 0; i < saved.length(); i++) {

@@ -10,13 +10,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Long-press characters of the letter keys (mc0.h1.d builds each key from the layout file):
  * <ul>
  *   <li>Letter keys of the English and Vietnamese QWERTY layouts that hold one character get a second
  *   one, so { } [ ] \ | ` ~ are all reachable and every key shows two small characters.</li>
- *   <li>Optionally, the Vietnamese tone marks on G H J K L become the second choice, after - + = ( ).</li>
+ *   <li>Optionally, the Vietnamese tone marks on G H J K L become the second choice, after - + = ( ),
+ *   or are left out so the keys match the English layout.</li>
  *   <li>The currency key follows the keyboard's language, not the phone's (đ for Vietnamese, $ for
  *   English).</li>
  * </ul>
@@ -25,14 +27,22 @@ public final class KeyHints {
     private static final String TAG = "MorpheKeys";
     static final String PREFS = "morphe_keys";
     static final String KEY_SYMBOLS_FIRST = "symbols_before_tones";
+    static final String KEY_NO_TONES = "no_tone_marks";
+    /** Written to SwiftKey's own settings to make the keyboard rebuild its keys, see {@link #preferenceKey}. */
+    static final String KEY_REBUILD = "morphe_keys_rebuild";
+    /** Put between a symbol and a tone mark on the key, so the mark stands alone as it does at the start. */
+    static final String TONE_SPACER = "\u2004\u200A";
 
     /** The single long-press character each letter has in the stock English and Vietnamese layouts. */
     private static final String STOCK = "q1w2e3r4t5y6u7i8o9p0a@s#d&f*g-h+j=k(l)z_c\"v'b:n;m/";
     /** The character added after it. */
-    private static final String ADDED = "q%w^e~r|t[y]u<i>o{p}a`s\\d!f?g_h×j÷k[l]z-c'v\"b;n:m\\";
+    private static final String ADDED = "q`w^e~r|t[y]u<i>o{p}a`s\\d%f?g_h×j÷k[l]z-m\\";
     private static final Map<String, String> stock = pairs(STOCK), added = pairs(ADDED);
 
     private static final Map<Object, Locale> layoutLocales = new HashMap<>();
+    /** Bumped when an option changes; SwiftKey's built keyboards from before are dropped. */
+    private static int generation;
+    private static final Map<Object, Integer> seenGeneration = new WeakHashMap<>();
     private static Context application;
 
     private KeyHints() {}
@@ -113,31 +123,68 @@ public final class KeyHints {
 
     // ---- Long-press characters ----
 
-    private static boolean symbolsFirst() {
+    private static boolean option(String key) {
         try {
             if (application == null) {
                 application = (Context) Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
             }
             if (application == null) return false;
             SharedPreferences prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            return prefs.getBoolean(KEY_SYMBOLS_FIRST, false);
+            return prefs.getBoolean(key, false);
         } catch (ReflectiveOperationException | RuntimeException error) {
             return false;
         }
     }
 
+    // ---- Applying a changed option without restarting the keyboard ----
+
+    /** Called by the settings screen after it changed an option: the keyboard rebuilds its keys. */
+    static void rebuild(Context context) {
+        synchronized (KeyHints.class) {
+            generation++;
+        }
+        // SwiftKey's settings listener (mb0.f0) rebuilds the keyboard for a known key; see preferenceKey.
+        context.getSharedPreferences(context.getPackageName() + "_preferences", Context.MODE_PRIVATE)
+            .edit().putLong(KEY_REBUILD, System.currentTimeMillis()).apply();
+    }
+
+    /** mb0.f0.onSharedPreferenceChanged: treat our key as one of the keyboard settings it rebuilds for. */
+    public static String preferenceKey(String key) {
+        return KEY_REBUILD.equals(key) ? "pref_keyboard_show_all_accents" : key;
+    }
+
+    /** cb0.m1, before it looks up a built keyboard: forget the ones built before an option changed. */
+    public static synchronized void forgetKeyboards(Object cache) {
+        try {
+            if (!(cache instanceof Map)) return;
+            Integer seen = seenGeneration.get(cache);
+            if ((seen == null ? 0 : seen) == generation) return;
+            ((Map<?, ?>) cache).clear();
+            seenGeneration.put(cache, generation);
+            Log.i(TAG, "dropped the built keyboards");
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not drop the built keyboards", error);
+        }
+    }
+
+    // ---- Keys ----
+
     /** mc0.h1.d, before it returns: the key's layout label, currency flag and built popup and hint. */
     public static List<String> popups(String label, boolean currency, List<?> built) {
         try {
-            return popups(label, currency, built, symbolsFirst());
+            return popups(label, currency, built, option(KEY_SYMBOLS_FIRST), option(KEY_NO_TONES));
         } catch (RuntimeException error) {
             Log.w(TAG, "Could not change the long-press characters", error);
             return copy(built);
         }
     }
 
-    /** The small characters shown on the key: the first two long-press characters, when changed. */
+    /**
+     * The small characters shown on the key: the first two long-press characters, when changed. SwiftKey
+     * leaves the hint out (null) when its "Long-press symbols" setting is off; keep it out then.
+     */
     public static String hint(String label, boolean currency, String hint, List<?> popups, List<?> built) {
+        if (hint == null) return null;
         try {
             List<String> changed = copy(popups);
             if (!currency && changed.equals(copy(built))) return hint;
@@ -147,9 +194,14 @@ public final class KeyHints {
         }
     }
 
-    static List<String> popups(String label, boolean currency, List<?> built, boolean symbolsFirst) {
+    static List<String> popups(String label, boolean currency, List<?> built, boolean symbolsFirst, boolean noTones) {
         List<String> result = copy(built);
         if (label == null || currency) return result;
+        if (noTones) {
+            List<String> symbols = new ArrayList<>();
+            for (String item : result) if (!isMark(item)) symbols.add(item);
+            if (!symbols.isEmpty()) result = symbols;
+        }
         if (result.size() == 1 && result.get(0).equals(stock.get(label)) && added.containsKey(label)) {
             if (!result.contains(added.get(label))) result.add(added.get(label));
         } else if (symbolsFirst && result.size() >= 2 && isMark(result.get(0)) && !isMark(result.get(1))) {
@@ -164,22 +216,12 @@ public final class KeyHints {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < Math.min(2, popups.size()); i++) {
             String item = popups.get(i);
-            // A tone mark after a symbol would sit on it: show its spacing form instead.
-            text.append(i > 0 ? spacing(item) : item);
+            // A tone mark right after a symbol would sit on it; after a space it stands alone, as it does
+            // at the start of the stock hint, so it looks the same.
+            if (i > 0 && isMark(item)) text.append(TONE_SPACER);
+            text.append(item);
         }
         return text.toString();
-    }
-
-    /** The spacing letter that looks like a Vietnamese tone mark, for the small text on the key. */
-    static String spacing(String text) {
-        switch (text) {
-            case "\u0300": return "\u02CB"; // huyền
-            case "\u0301": return "\u02CA"; // sắc
-            case "\u0303": return "\u02DC"; // ngã
-            case "\u0309": return "\u02C0"; // hỏi
-            case "\u0323": return ".";      // nặng
-            default: return isMark(text) ? "\u00A0" + text : text;
-        }
     }
 
     static boolean isMark(String text) {

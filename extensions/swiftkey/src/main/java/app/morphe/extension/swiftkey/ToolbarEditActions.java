@@ -22,12 +22,13 @@ import java.util.List;
 public final class ToolbarEditActions {
     private static final String TAG = "MorpheToolbar";
     static final int SELECT_ALL = 900, CLEAR_ALL = 901, UNDO = 902, REDO = 903, SWITCH_KEYBOARD = 904, DELETE_WORD = 905,
-        COPY = 906, CUT = 907, PASTE = 908;
-    private static final int[] IDS = {SELECT_ALL, CLEAR_ALL, UNDO, REDO, SWITCH_KEYBOARD, DELETE_WORD, COPY, CUT, PASTE};
+        COPY = 906, CUT = 907, PASTE = 908, WORD_LEFT = 909, CHAR_LEFT = 910, CHAR_RIGHT = 911, WORD_RIGHT = 912;
+    private static final int[] IDS = {SELECT_ALL, CLEAR_ALL, UNDO, REDO, SWITCH_KEYBOARD, DELETE_WORD, COPY, CUT, PASTE,
+        WORD_LEFT, CHAR_LEFT, CHAR_RIGHT, WORD_RIGHT};
 
     /** Shortcuts that repeat while held in the toolbar. */
     static boolean repeats(int id) {
-        return id == DELETE_WORD || id == UNDO || id == REDO;
+        return id == DELETE_WORD || id == UNDO || id == REDO || (id >= WORD_LEFT && id <= WORD_RIGHT);
     }
     private static Object[] items;
     private static Class<?> itemType;
@@ -133,6 +134,10 @@ public final class ToolbarEditActions {
             case COPY: return Texts.tr(context, "Copy", "Sao chép");
             case CUT: return Texts.tr(context, "Cut", "Cắt");
             case PASTE: return Texts.tr(context, "Paste", "Dán");
+            case WORD_LEFT: return Texts.tr(context, "Previous word", "Lùi 1 từ");
+            case CHAR_LEFT: return Texts.tr(context, "Cursor left", "Lùi 1 ký tự");
+            case CHAR_RIGHT: return Texts.tr(context, "Cursor right", "Tiến 1 ký tự");
+            case WORD_RIGHT: return Texts.tr(context, "Next word", "Tiến 1 từ");
             default: return "";
         }
     }
@@ -150,6 +155,10 @@ public final class ToolbarEditActions {
             case COPY: name = "morphe_toolbar_copy"; break;
             case CUT: name = "morphe_toolbar_cut"; break;
             case PASTE: name = "morphe_toolbar_paste"; break;
+            case WORD_LEFT: name = "morphe_toolbar_word_left"; break;
+            case CHAR_LEFT: name = "morphe_toolbar_char_left"; break;
+            case CHAR_RIGHT: name = "morphe_toolbar_char_right"; break;
+            case WORD_RIGHT: name = "morphe_toolbar_word_right"; break;
             default: name = "morphe_toolbar_redo"; break;
         }
         int icon = context.getResources().getIdentifier(name, "drawable", "com.touchtype.swiftkey");
@@ -182,6 +191,17 @@ public final class ToolbarEditActions {
                 case PASTE:
                     connection.finishComposingText();
                     connection.performContextMenuAction(android.R.id.paste);
+                    break;
+                case CHAR_LEFT:
+                case CHAR_RIGHT:
+                    connection.finishComposingText();
+                    sendKey(connection, id == CHAR_LEFT ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);
+                    break;
+                case WORD_LEFT:
+                case WORD_RIGHT:
+                    // Ctrl+arrow: a word at a time in text fields, browsers and terminals.
+                    connection.finishComposingText();
+                    sendChord(connection, id == WORD_LEFT ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT, false);
                     break;
                 case CLEAR_ALL:
                     clearAll(connection);
@@ -255,6 +275,12 @@ public final class ToolbarEditActions {
         } finally {
             connection.endBatchEdit();
         }
+    }
+
+    static boolean sendKey(InputConnection connection, int keyCode) {
+        long now = SystemClock.uptimeMillis();
+        boolean handled = connection.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
+        return connection.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)) && handled;
     }
 
     /** Ctrl+Z, or Ctrl+Shift+Z: undo and redo in text fields and browsers. */

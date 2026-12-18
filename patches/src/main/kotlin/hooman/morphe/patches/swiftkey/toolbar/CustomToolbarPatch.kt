@@ -79,11 +79,9 @@ private val customToolbarResources = resourcePatch {
                 </group>
             </vector>
         """.trimIndent())
-        // Cut, Copy, Paste and Select all, like Samsung's Gboard: scissors, a sheet with C, a clipboard
-        // with P and a square with A. Letters are strokes over Material's outlines.
+        // Cut, Copy and Paste, like Samsung's Gboard: scissors, a sheet with C and a clipboard
+        // with P. Letters are strokes over Material's outlines.
         mapOf(
-            "morphe_toolbar_select_all" to ("M5,3h14a2,2 0 0 1 2,2v14a2,2 0 0 1 -2,2H5a2,2 0 0 1 -2,-2V5a2,2 0 0 1 2,-2zM5,5v14h14V5z"
-                to "M8.6,17.5L12,7.5L15.4,17.5M9.8,14H14.2"),
             "morphe_toolbar_copy" to ("M16,1H4c-1.1,0 -2,0.9 -2,2v14h2V3h12V1zM19,5H8c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM19,21H8V7h11v14z"
                 to "M15.9,11.6A3.3,3.3 0 1 0 15.9,16.4"),
             "morphe_toolbar_paste" to ("M19,2h-4.18C14.4,0.84 13.3,0 12,0c-1.3,0 -2.4,0.84 -2.82,2H5c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM12,2c0.55,0 1,0.45 1,1s-0.45,1 -1,1 -1,-0.45 -1,-1 0.45,-1 1,-1zM19,20H5V4h2v3h10V4h2v16z"
@@ -100,6 +98,34 @@ private val customToolbarResources = resourcePatch {
                     "    android:width=\"24dp\" android:height=\"24dp\" android:viewportWidth=\"24\" android:viewportHeight=\"24\">\n" +
                     "    <path android:fillColor=\"#ffffffff\" android:pathData=\"$outline\"/>$stroke\n</vector>"
             )
+        }
+        // Select all, like Samsung's Gboard: a thin frame with a small square handle at each corner, A inside.
+        get("res/drawable/morphe_toolbar_select_all.xml").writeText("""
+            <vector xmlns:android="http://schemas.android.com/apk/res/android"
+                android:width="24dp" android:height="24dp"
+                android:viewportWidth="24" android:viewportHeight="24">
+                <path android:strokeColor="#ffffffff" android:strokeWidth="1.2"
+                    android:pathData="M5.6,4H18.4M20,5.6V18.4M18.4,20H5.6M4,18.4V5.6"/>
+                <path android:fillColor="#ffffffff"
+                    android:pathData="M2.4,2.4h3.2v3.2h-3.2zM18.4,2.4h3.2v3.2h-3.2zM2.4,18.4h3.2v3.2h-3.2zM18.4,18.4h3.2v3.2h-3.2z"/>
+                <path android:strokeColor="#ffffffff" android:strokeWidth="1.7" android:strokeLineCap="round"
+                    android:strokeLineJoin="round" android:pathData="M9,16.2L12,7.8L15,16.2M10.1,13.2H13.9"/>
+            </vector>
+        """.trimIndent())
+        // Cursor keys: one character (single chevron) or one word (double chevron) left and right.
+        mapOf(
+            "morphe_toolbar_char_left" to "M15.41,7.41L14,6l-6,6 6,6 1.41,-1.41L10.83,12z",
+            "morphe_toolbar_char_right" to "M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z",
+            "morphe_toolbar_word_left" to "M17.59,18L19,16.59 14.42,12 19,7.41 17.59,6l-6,6zM11,18l1.41,-1.41L7.83,12l4.58,-4.59L11,6l-6,6z",
+            "morphe_toolbar_word_right" to "M6.41,6L5,7.41 9.58,12 5,16.59 6.41,18l6,-6zM13,6l-1.41,1.41L16.17,12l-4.58,4.59L13,18l6,-6z",
+        ).forEach { (name, path) ->
+            get("res/drawable/$name.xml").writeText("""
+                <vector xmlns:android="http://schemas.android.com/apk/res/android"
+                    android:width="24dp" android:height="24dp"
+                    android:viewportWidth="24" android:viewportHeight="24">
+                    <path android:fillColor="#ffffffff" android:pathData="$path"/>
+                </vector>
+            """.trimIndent())
         }
         mapOf(
             "morphe_toolbar_clear_all" to "M15,16h4v2h-4zM15,8h7v2h-7zM15,12h6v2h-6zM3,18c0,1.1 0.9,2 2,2h6c1.1,0 2,-0.9 2,-2L13,8L3,8v10zM14,5h-3l-1,-1L6,4L5,5L2,5v2h12z",

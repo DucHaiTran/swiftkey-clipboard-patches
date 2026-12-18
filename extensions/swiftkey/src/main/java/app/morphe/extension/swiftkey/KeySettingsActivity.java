@@ -14,17 +14,6 @@ import android.widget.TextView;
 
 /** Private activity, reached from SwiftKey settings, for the long-press keys option. */
 public final class KeySettingsActivity extends Activity {
-    /** SwiftKey keeps the keys it built; the keyboard runs in this process, so it restarts to rebuild them. */
-    private boolean changed;
-
-    @Override protected void onStop() {
-        super.onStop();
-        if (!changed) return;
-        changed = false;
-        android.util.Log.i("MorpheKeys", "restarting SwiftKey to rebuild the keys");
-        android.os.Process.killProcess(android.os.Process.myPid());
-    }
-
     @Override public void onCreate(Bundle state) {
         boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
@@ -54,7 +43,7 @@ public final class KeySettingsActivity extends Activity {
         symbolsFirst.setChecked(prefs.getBoolean(KeyHints.KEY_SYMBOLS_FIRST, false));
         symbolsFirst.setOnCheckedChangeListener((button, checked) -> {
             prefs.edit().putBoolean(KeyHints.KEY_SYMBOLS_FIRST, checked).commit();
-            changed = !changed;
+            KeyHints.rebuild(this);
         });
         body.addView(symbolsFirst);
 
@@ -68,11 +57,37 @@ public final class KeySettingsActivity extends Activity {
         about.setPadding(0, dp(4), 0, dp(16));
         body.addView(about);
 
+        Switch noTones = new Switch(this);
+        noTones.setText(tr("No tone marks on long-press", "Tắt dấu thanh khi nhấn giữ"));
+        noTones.setTextSize(17);
+        noTones.setTextColor(text);
+        noTones.setMinHeight(dp(56));
+        noTones.setChecked(prefs.getBoolean(KeyHints.KEY_NO_TONES, false));
+        symbolsFirst.setEnabled(!noTones.isChecked());
+        noTones.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(KeyHints.KEY_NO_TONES, checked).commit();
+            symbolsFirst.setEnabled(!checked);
+            KeyHints.rebuild(this);
+        });
+        body.addView(noTones);
+
+        TextView noTonesAbout = new TextView(this);
+        noTonesAbout.setText(tr("Languages such as Vietnamese: the long-press characters and the small characters "
+                + "on the keys are the same as the English layout, without tone marks.",
+            "Các ngôn ngữ như Tiếng Việt: ký tự nhấn giữ và ký tự nhỏ trên phím giống hệt bố cục Tiếng Anh, "
+                + "không có dấu thanh."));
+        noTonesAbout.setTextSize(14);
+        noTonesAbout.setTextColor(muted);
+        noTonesAbout.setPadding(0, dp(4), 0, dp(16));
+        body.addView(noTonesAbout);
+
         TextView extra = new TextView(this);
-        extra.setText(tr("Every letter key of the English and Vietnamese layouts holds two characters, "
-                + "including { } [ ] \\ | ` ~, and shows both. The currency key follows the keyboard's language.",
-            "Mỗi phím chữ của bố cục Tiếng Anh và Tiếng Việt có hai ký tự nhấn giữ, gồm cả { } [ ] \\ | ` ~, "
-                + "và hiện cả hai trên phím. Phím tiền tệ theo ngôn ngữ bàn phím."));
+        extra.setText(tr("Letter keys of the English and Vietnamese layouts get a second long-press character, "
+                + "including { } [ ] \\ | ` ~ (C, V, B and N keep one). The small characters on the keys follow "
+                + "SwiftKey's Layout & keys > Long-press symbols. The currency key follows the keyboard's language.",
+            "Phím chữ của bố cục Tiếng Anh và Tiếng Việt có thêm ký tự nhấn giữ thứ 2, gồm cả { } [ ] \\ | ` ~ "
+                + "(C, V, B, N giữ 1 ký tự). Ký tự nhỏ trên phím hiện hay ẩn theo Bố cục & phím > Ký hiệu nhấn và giữ. "
+                + "Phím tiền tệ theo ngôn ngữ bàn phím."));
         extra.setTextSize(14);
         extra.setTextColor(muted);
         body.addView(extra);

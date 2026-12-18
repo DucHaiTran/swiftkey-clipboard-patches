@@ -10,6 +10,7 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import hooman.morphe.patches.swiftkey.addLocalizedStrings
@@ -32,6 +33,23 @@ private val buildKeyboardFingerprint = Fingerprint(
     definingClass = "Lmb0/d1;", name = "b", returnType = "Lmb0/r0;",
 )
 
+// Finds or builds a keyboard, keeping built ones in a cache (k50.c, its map k50.b).
+private val keyboardCacheFingerprint = Fingerprint(
+    definingClass = "Lcb0/m1;", name = "E", returnType = "Lmb0/r0;",
+)
+
+// SwiftKey's settings listener: rebuilds the keyboard when a keyboard setting changes.
+private val keyboardSettingsListenerFingerprint = Fingerprint(
+    definingClass = "Lmb0/f0;", name = "onSharedPreferenceChanged", returnType = "V",
+    parameters = listOf("Landroid/content/SharedPreferences;", "Ljava/lang/String;"),
+)
+
+// Drops a key's small characters unless "Long-press symbols" is on or the layout always shows them.
+private val hideHintsFingerprint = Fingerprint(
+    definingClass = "Lmb0/e1;", name = "c", returnType = "Lhj0/f;",
+    parameters = listOf(KEY, "Z", "Lhj0/c;"),
+)
+
 private fun MethodReference.isKeyBuilder() =
     definingClass == "Lmc0/h1;" && name == "d" && returnType == "Lmc0/q1;"
 
@@ -40,8 +58,8 @@ private val longPressKeysResources = resourcePatch {
     execute {
         addLocalizedStrings(mapOf(
             "morphe_keys_title" to ("Long-press keys" to "Phím nhấn giữ"),
-            "morphe_keys_summary" to ("Symbols before tone marks, two characters on each key" to
-                "Ký hiệu trước dấu thanh, hai ký tự trên mỗi phím"),
+            "morphe_keys_summary" to ("Symbols before tone marks or no tone marks, two characters on each key" to
+                "Ký hiệu trước dấu thanh hoặc tắt dấu thanh, hai ký tự trên mỗi phím"),
         ))
         get("res/drawable/morphe_keys_icon.xml").apply { parentFile.mkdirs() }.writeText("""
             <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -87,7 +105,7 @@ val longPressKeysPatch = bytecodePatch(
     name = "Long-press symbols",
     description = "Gives every letter key of the English and Vietnamese layouts two long-press characters, " +
         "including { } [ ] \\ | ` ~, shows both on the key, shows the currency of the keyboard's language " +
-        "and can put symbols before Vietnamese tone marks.",
+        "and can put symbols before Vietnamese tone marks or leave the marks out.",
 ) {
     compatibleWith(swiftKeyCompatibility)
     dependsOn(longPressKeysResources)
@@ -127,7 +145,39 @@ val longPressKeysPatch = bytecodePatch(
             """)
         }
 
-        // 2. Currency of the layout's language: replace the phone's locale given to the key builder.
+        // 2. A changed option applies at once: our settings key counts as a keyboard setting, and the
+        //    keyboards built before it are dropped.
+        keyboardSettingsListenerFingerprint.method.addInstructions(0, """
+            invoke-static {p2}, $HINTS->preferenceKey(Ljava/lang/String;)Ljava/lang/String;
+            move-result-object p2
+        """)
+        keyboardCacheFingerprint.method.apply {
+            val list = instructions.toList()
+            val read = list.indexOfFirst {
+                it.opcode == Opcode.IGET_OBJECT && ((it as ReferenceInstruction).reference as FieldReference)
+                    .let { f -> f.definingClass == "Lk50/c;" && f.type == "Lk50/b;" }
+            }
+            if (read < 0) throw PatchException("keyboard cache not found")
+            val map = (list[read] as OneRegisterInstruction).registerA
+            addInstructions(read + 1, """
+                invoke-static {v$map}, $HINTS->forgetKeyboards(Ljava/lang/Object;)V
+            """)
+        }
+
+        // 3. SwiftKey's "Long-press symbols" setting decides for every layout: some layouts, such as
+        //    Vietnamese, always showed the small characters, so turning the setting off did nothing there.
+        hideHintsFingerprint.method.apply {
+            val list = instructions.toList()
+            val read = list.indexOfFirst {
+                it.opcode == Opcode.IGET_BOOLEAN && ((it as ReferenceInstruction).reference as FieldReference)
+                    .let { f -> f.definingClass == "Lhj0/c;" && f.name == "j" }
+            }
+            if (read < 0) throw PatchException("layout top text flag not found")
+            val flag = (list[read] as OneRegisterInstruction).registerA
+            addInstructions(read + 1, "const/4 v$flag, 0x0")
+        }
+
+        // 4. Currency of the layout's language: replace the phone's locale given to the key builder.
         buildKeyboardFingerprint.method.apply {
             val list = instructions.toList()
             val call = list.indexOfFirst {

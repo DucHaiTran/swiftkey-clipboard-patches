@@ -214,17 +214,20 @@ public final class ToolbarHooks {
         }
     }
 
-    /** Puts Cut, Copy, Paste and Select all on the chosen toolbar once, after the update that added them. */
+    /** Puts new shortcuts on the chosen toolbar once, after the update that added them. */
     private static void addEditShortcutsOnce(SharedPreferences preferences) {
-        final String key = "added_clipboard_shortcuts";
+        addOnce(preferences, "added_clipboard_shortcuts", ToolbarEditActions.CUT, ToolbarEditActions.COPY,
+            ToolbarEditActions.PASTE, ToolbarEditActions.SELECT_ALL);
+        addOnce(preferences, "added_cursor_shortcuts", ToolbarEditActions.WORD_LEFT, ToolbarEditActions.CHAR_LEFT,
+            ToolbarEditActions.CHAR_RIGHT, ToolbarEditActions.WORD_RIGHT);
+    }
+
+    private static void addOnce(SharedPreferences preferences, String key, int... ids) {
         if (preferences.getBoolean(key, false) || !preferences.contains("order")) return;
         List<Integer> order = new ArrayList<>(ToolbarSelection.parse(preferences.getString("order", "")));
-        for (int id : new int[] {ToolbarEditActions.CUT, ToolbarEditActions.COPY, ToolbarEditActions.PASTE,
-            ToolbarEditActions.SELECT_ALL}) {
-            if (!order.contains(id)) order.add(id);
-        }
+        for (int id : ids) if (!order.contains(id)) order.add(id);
         preferences.edit().putString("order", ToolbarSelection.encode(order)).putBoolean(key, true).apply();
-        Log.i(TAG, "added the clipboard shortcuts to the toolbar");
+        Log.i(TAG, "added shortcuts to the toolbar: " + key);
     }
 
     private static String layout(SharedPreferences preferences) {

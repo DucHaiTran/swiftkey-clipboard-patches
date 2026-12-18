@@ -266,7 +266,7 @@
     },
     {
       "name": "Long-press symbols",
-      "description": "Gives every letter key of the English and Vietnamese layouts two long-press characters, including { } [ ] \\ | ` ~, shows both on the key, shows the currency of the keyboard's language and can put symbols before Vietnamese tone marks.",
+      "description": "Gives every letter key of the English and Vietnamese layouts two long-press characters, including { } [ ] \\ | ` ~, shows both on the key, shows the currency of the keyboard's language and can put symbols before Vietnamese tone marks or leave the marks out.",
       "default": true,
       "category": null,
       "compatiblePackages": [
