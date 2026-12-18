@@ -21,8 +21,9 @@ import java.util.List;
  */
 public final class ToolbarEditActions {
     private static final String TAG = "MorpheToolbar";
-    static final int SELECT_ALL = 900, CLEAR_ALL = 901, UNDO = 902, REDO = 903, SWITCH_KEYBOARD = 904, DELETE_WORD = 905;
-    private static final int[] IDS = {SELECT_ALL, CLEAR_ALL, UNDO, REDO, SWITCH_KEYBOARD, DELETE_WORD};
+    static final int SELECT_ALL = 900, CLEAR_ALL = 901, UNDO = 902, REDO = 903, SWITCH_KEYBOARD = 904, DELETE_WORD = 905,
+        COPY = 906, CUT = 907, PASTE = 908;
+    private static final int[] IDS = {SELECT_ALL, CLEAR_ALL, UNDO, REDO, SWITCH_KEYBOARD, DELETE_WORD, COPY, CUT, PASTE};
 
     /** Shortcuts that repeat while held in the toolbar. */
     static boolean repeats(int id) {
@@ -129,6 +130,9 @@ public final class ToolbarEditActions {
             case REDO: return Texts.tr(context, "Redo", "Làm lại");
             case SWITCH_KEYBOARD: return Texts.tr(context, "Switch keyboard", "Đổi bàn phím");
             case DELETE_WORD: return Texts.tr(context, "Delete word", "Xóa từ");
+            case COPY: return Texts.tr(context, "Copy", "Sao chép");
+            case CUT: return Texts.tr(context, "Cut", "Cắt");
+            case PASTE: return Texts.tr(context, "Paste", "Dán");
             default: return "";
         }
     }
@@ -143,6 +147,9 @@ public final class ToolbarEditActions {
             case UNDO: name = "morphe_toolbar_undo"; break;
             case SWITCH_KEYBOARD: name = "morphe_toolbar_switch_keyboard"; break;
             case DELETE_WORD: name = "morphe_toolbar_delete_word"; break;
+            case COPY: name = "morphe_toolbar_copy"; break;
+            case CUT: name = "morphe_toolbar_cut"; break;
+            case PASTE: name = "morphe_toolbar_paste"; break;
             default: name = "morphe_toolbar_redo"; break;
         }
         int icon = context.getResources().getIdentifier(name, "drawable", "com.touchtype.swiftkey");
@@ -165,6 +172,16 @@ public final class ToolbarEditActions {
                 case SELECT_ALL:
                     connection.finishComposingText();
                     connection.performContextMenuAction(android.R.id.selectAll);
+                    break;
+                case COPY:
+                    connection.performContextMenuAction(android.R.id.copy);
+                    break;
+                case CUT:
+                    connection.performContextMenuAction(android.R.id.cut);
+                    break;
+                case PASTE:
+                    connection.finishComposingText();
+                    connection.performContextMenuAction(android.R.id.paste);
                     break;
                 case CLEAR_ALL:
                     clearAll(connection);

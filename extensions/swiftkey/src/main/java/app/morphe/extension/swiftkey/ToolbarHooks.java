@@ -157,6 +157,7 @@ public final class ToolbarHooks {
         }
         SharedPreferences preferences = prefs(toolbar.getContext());
         remember(preferences, available, dynamic);
+        addEditShortcutsOnce(preferences);
         String layout = layout(preferences);
         if (!layout.equals(layouts.get(toolbar))) forgetRendered(toolbar);
         if (!preferences.getBoolean("enabled", false)) return original;
@@ -211,6 +212,19 @@ public final class ToolbarHooks {
         } catch (org.json.JSONException ignored) {
             preferences.edit().remove("catalog").apply();
         }
+    }
+
+    /** Puts Cut, Copy, Paste and Select all on the chosen toolbar once, after the update that added them. */
+    private static void addEditShortcutsOnce(SharedPreferences preferences) {
+        final String key = "added_clipboard_shortcuts";
+        if (preferences.getBoolean(key, false) || !preferences.contains("order")) return;
+        List<Integer> order = new ArrayList<>(ToolbarSelection.parse(preferences.getString("order", "")));
+        for (int id : new int[] {ToolbarEditActions.CUT, ToolbarEditActions.COPY, ToolbarEditActions.PASTE,
+            ToolbarEditActions.SELECT_ALL}) {
+            if (!order.contains(id)) order.add(id);
+        }
+        preferences.edit().putString("order", ToolbarSelection.encode(order)).putBoolean(key, true).apply();
+        Log.i(TAG, "added the clipboard shortcuts to the toolbar");
     }
 
     private static String layout(SharedPreferences preferences) {

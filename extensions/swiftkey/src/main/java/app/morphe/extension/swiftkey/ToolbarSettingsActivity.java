@@ -482,6 +482,9 @@ public final class ToolbarSettingsActivity extends Activity {
         add(ToolbarEditActions.REDO, tr("Redo", "Làm lại"), "morphe_toolbar_redo");
         add(ToolbarEditActions.SWITCH_KEYBOARD, tr("Switch keyboard", "Đổi bàn phím"), "morphe_toolbar_switch_keyboard");
         add(ToolbarEditActions.DELETE_WORD, tr("Delete word", "Xóa từ"), "morphe_toolbar_delete_word");
+        add(ToolbarEditActions.COPY, tr("Copy", "Sao chép"), "morphe_toolbar_copy");
+        add(ToolbarEditActions.CUT, tr("Cut", "Cắt"), "morphe_toolbar_cut");
+        add(ToolbarEditActions.PASTE, tr("Paste", "Dán"), "morphe_toolbar_paste");
         try {
             JSONArray saved = new JSONArray(preferences.getString("catalog", "[]"));
             for (int i = 0; i < saved.length(); i++) {

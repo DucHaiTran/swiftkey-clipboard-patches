@@ -34,7 +34,8 @@ public final class TextFieldType {
      */
     public static int capsMode(int mode, EditorInfo info) {
         if (info == null) return mode;
-        int fixed = capsMode(mode, info.inputType);
+        int fixed = terminal(info) ? (mode == CAPS_SENTENCES || mode == 3 ? CAPS_NONE : mode)
+            : capsMode(mode, info.inputType);
         if (fixed != mode) Log.i("MorpheField", "no capitals asked for in " + info.packageName + ": 0x"
             + Integer.toHexString(info.inputType));
         return fixed;
@@ -47,11 +48,33 @@ public final class TextFieldType {
             case InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE:
             case InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE:
             case InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT:
-            case InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT:
                 return mode;
+            // Web pages (WebView, Chrome) set CAP_SENTENCES themselves unless the page turns capitals off,
+            // as terminals (xterm.js: autocapitalize="off") do; without the flag, no capitals.
             default:
                 return CAPS_NONE;
         }
+    }
+
+    /** Apps whose web terminal takes typed commands: Orca (Harry's and the public build). */
+    private static final String[] TERMINAL_APPS = {"com.stably.orca.mobile", "dev.orca.app"};
+
+    /**
+     * A terminal in these apps: a text box with autocorrect off (the chat box keeps it on), or one that
+     * asks for no suggestions.
+     */
+    static boolean terminal(EditorInfo info) {
+        if (info.packageName == null) return false;
+        boolean app = false;
+        for (String prefix : TERMINAL_APPS) app |= info.packageName.startsWith(prefix);
+        return app && terminalField(info.inputType);
+    }
+
+    static boolean terminalField(int inputType) {
+        if ((inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false;
+        if ((inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0) return true;
+        return (inputType & InputType.TYPE_TEXT_FLAG_AUTO_CORRECT) == 0
+            && (inputType & InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) == 0;
     }
 
     static int fixedType(int inputType, int imeOptions) {

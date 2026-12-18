@@ -20,7 +20,8 @@ public class TextFieldTypeTest {
     @Test public void askedForCapitalsStay() {
         assertEquals(4, TextFieldType.capsMode(4, 0x24001)); // CAP_SENTENCES, multi-line
         assertEquals(4, TextFieldType.capsMode(4, 0x20051)); // long message
-        assertEquals(4, TextFieldType.capsMode(4, 0x200a1)); // web edit text
+        assertEquals(4, TextFieldType.capsMode(4, 0x22c0a1)); // web edit text with CAP_SENTENCES (Orca chat)
+        assertEquals(1, TextFieldType.capsMode(4, 0x2a00a1)); // web edit text, capitals off (xterm.js)
         assertEquals(3, TextFieldType.capsMode(3, 0x2001));  // CAP_WORDS
         assertEquals(2, TextFieldType.capsMode(2, 0x1001));  // CAP_CHARACTERS
         assertEquals(1, TextFieldType.capsMode(1, 0x1));
